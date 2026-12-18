@@ -97,7 +97,9 @@ export function Page({
         style={{ boxShadow: "-10px 0 30px rgb(0 0 0 / 0.12)" }}
       >
         <motion.div
-          className="aurora absolute inset-0 mx-auto max-w-md overflow-hidden bg-paper"
+          // Nur beim Zurückweichen beschneiden (für die runden Ecken), sonst darf der Farbverlauf
+          // auf breiten Bildschirmen über die schmale Spalte hinauslaufen, ohne harte Kante.
+          className={`aurora absolute inset-0 mx-auto max-w-md bg-paper ${receded ? "overflow-hidden" : ""}`}
           style={{ ["--a1" as string]: aurora?.[0], ["--a2" as string]: aurora?.[1], ["--a3" as string]: aurora?.[2] } as CSSProperties}
           animate={receded ? { scale: 0.92, borderRadius: 22, y: 10 } : { scale: 1, borderRadius: 0, y: 0 }}
           transition={spring.sheet}
@@ -137,11 +139,15 @@ export function NavBar({ title, back, right }: { title?: string; back?: string; 
   const { scrollY } = usePage();
   const bg = useTransform(scrollY, [0, 40], ["rgba(246,244,239,0)", "rgba(246,244,239,0.72)"]);
   const line = useTransform(scrollY, [20, 60], [0, 1]);
+  const glass = useTransform(scrollY, [0, 40], [0, 1]);
   const titleOpacity = useTransform(scrollY, [36, 64], [0, 1]);
   const titleY = useTransform(scrollY, [36, 64], [6, 0]);
 
   return (
-    <motion.header style={{ backgroundColor: bg }} className="glass-bar pt-safe sticky top-0 z-20">
+    <header className="pt-safe sticky top-0 z-20">
+      {/* Glas erst beim Scrollen einblenden: ein Unschärfe-Filter ganz oben würde sonst den
+          Farbverlauf an der Unterkante der Leiste sichtbar abschneiden. */}
+      <motion.div aria-hidden style={{ backgroundColor: bg, opacity: glass }} className="glass-bar pointer-events-none absolute inset-0" />
       <div className="relative flex h-11 items-center justify-between px-2">
         {back ? (
           <Link to={back} className="flex items-center text-brand active:opacity-40">
@@ -161,8 +167,8 @@ export function NavBar({ title, back, right }: { title?: string; back?: string; 
         )}
         <div className="flex items-center gap-1 pr-1">{right}</div>
       </div>
-      <motion.div style={{ opacity: line }} className="h-px bg-black/10" />
-    </motion.header>
+      <motion.div style={{ opacity: line }} className="relative h-px bg-black/10" />
+    </header>
   );
 }
 
