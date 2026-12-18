@@ -46,6 +46,8 @@ build/
 
 # --- Node (falls ein Frontend dazukommt) ---
 node_modules/
+*.tsbuildinfo
+apps/web/dist/
 
 # --- Editor / OS ---
 .DS_Store
