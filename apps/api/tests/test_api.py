@@ -317,3 +317,18 @@ def test_avatar(client, other_client, app) -> None:
     assert other_client.get(url).status_code == 200
     assert client.put("/api/auth/me/avatar", files={"file": ("x.gif", b"GIF", "image/gif")}).status_code == 400
     assert client.delete("/api/auth/me/avatar").json()["avatar"] is None
+
+
+def test_cli_login_link(client, other_client, capsys):
+    from spliddy_api import cli
+
+    assert cli.main(["login-link", "nobody"]) == 1
+    assert cli.main(["login-link"]) == 1  # zwei Nutzer, mehrdeutig
+    assert cli.main(["login-link", "phil", "--base-url", "https://x.test/"]) == 0
+    out = capsys.readouterr().out
+    link = out.strip().splitlines()[-1]
+    assert link.startswith("https://x.test/login/")
+    token = link.rsplit("/", 1)[1]
+    r = client.get(f"/api/auth/login-link/{token}")
+    assert r.status_code == 200 and r.json()["name"] == "Philipp"
+    assert cli.main(["users"]) == 0

@@ -66,6 +66,8 @@ Alle Routen liegen unter `/api/` (OpenAPI-Doku unter `/docs`). Die wichtigsten B
 
 **Konten:** Das erste Konto kann sich frei registrieren, danach nur noch per Einladungslink einer Gruppe. Passkeys sind an die Domain gebunden (automatisch der aufgerufene Host, fest setzbar per `RP_ID`).
 
+**Passkey verloren / Domain gewechselt:** Im Server-Container (z. B. Coolify → Terminal) `python -m spliddy_api.cli login-link <Name> --base-url https://<domain>` ausführen. Der ausgegebene Einmal-Link (60 Minuten gültig) legt einen neuen Passkey für diesen Nutzer an. `python -m spliddy_api.cli users` listet alle Nutzer.
+
 **Push:** VAPID-Schlüssel werden beim ersten Bedarf erzeugt und in der Datenbank gespeichert. Optional fest vorgeben per `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` (nur in Coolify, nie ins Repo).
 
 **MCP:** In den Einstellungen ein Token anlegen, dann `https://<host>/mcp` mit `Authorization: Bearer <token>` verbinden, oder ohne Header die URL `https://<host>/mcp/<token>`. Tools: `list_groups`, `get_balances`, `list_entries`, `spending_summary`, `add_expense`, `add_transfer`, `delete_entry`, `list_categories`.
