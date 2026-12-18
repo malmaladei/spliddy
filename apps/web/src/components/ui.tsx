@@ -191,9 +191,19 @@ export function GlassIcon({ children, onClick, label }: { children: ReactNode; o
 /* Bausteine                                                           */
 /* ------------------------------------------------------------------ */
 
-export type Person = { name: string; color: string };
+export type Person = { name: string; color: string; avatar?: string | null };
 
 export function Avatar({ p, size = 32 }: { p: Person; size?: number }) {
+  if (p?.avatar) {
+    return (
+      <img
+        src={p.avatar}
+        alt={p.name}
+        className="inline-block shrink-0 rounded-full object-cover ring-2 ring-paper"
+        style={{ width: size, height: size, background: p.color }}
+      />
+    );
+  }
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ring-2 ring-paper"

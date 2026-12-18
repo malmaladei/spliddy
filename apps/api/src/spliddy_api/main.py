@@ -29,6 +29,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="spliddy", lifespan=lifespan)
 for module in (auth, groups, entries, extras, recurring, push, splid_import):
     app.include_router(module.router)
+app.include_router(auth.users_router)
 app.add_middleware(MCPAuthMiddleware)
 
 

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, money, type Group } from "../api";
 import { Avatar, Button, Card, Field, NavBar, Page, Row, Section, Sheet, Spinner, Stagger, Toggle, toast } from "../components/ui";
+import { squareImage } from "../image";
 import { registerPasskey } from "../passkey";
 import { currentSubscription, disablePush, enablePush, pushSupported } from "../push";
 import { queryClient, useAuth } from "../queries";
@@ -41,6 +42,7 @@ export default function Settings() {
         <h1 className="text-[34px] leading-tight font-bold tracking-tight">Einstellungen</h1>
         <Stagger i={0}>
           <Card className="divide-y divide-stone-100 overflow-hidden">
+            <ProfileRow />
             <Row icon={<User size={18} />} tint="#0f766e" label={user?.name ?? "Profil"} hint="Name ändern" onClick={() => setRename(true)} />
             <Row icon={<Smartphone size={18} />} tint="#0ea5e9" label="Passkeys und Geräte" onClick={() => navigate("/einstellungen/geraete")} />
             <Row icon={<Bell size={18} />} tint="#ef4444" label="Mitteilungen bei neuen Ausgaben" chevron={false}>
@@ -78,6 +80,54 @@ export default function Settings() {
       </div>
       <AnimatePresence>{rename && user && <RenameSheet key="rename" name={user.name} onClose={() => setRename(false)} />}</AnimatePresence>
     </Page>
+  );
+}
+
+function ProfileRow() {
+  const auth = useAuth();
+  const user = auth.data?.user;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  if (!user) return null;
+  const upload = async (f: File) => {
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", await squareImage(f), "avatar.jpg");
+      await api("/api/auth/me/avatar", { method: "PUT", body: fd });
+      await queryClient.invalidateQueries();
+      toast("Foto gespeichert");
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center gap-4 px-4 py-4">
+      <button onClick={() => fileRef.current?.click()} className="relative" aria-label="Foto ändern">
+        <Avatar p={{ name: user.name, color: "#0f766e", avatar: user.avatar }} size={64} />
+        {busy && <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/30"><Spinner className="!py-0 text-white" /></span>}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[17px] font-semibold">{user.name}</div>
+        <div className="flex gap-3 text-sm font-semibold text-brand">
+          <button onClick={() => fileRef.current?.click()}>{user.avatar ? "Foto ändern" : "Foto hinzufügen"}</button>
+          {user.avatar && (
+            <button
+              className="text-stone-400"
+              onClick={async () => {
+                await api("/api/auth/me/avatar", { method: "DELETE" });
+                await queryClient.invalidateQueries();
+              }}
+            >
+              Entfernen
+            </button>
+          )}
+        </div>
+      </div>
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+    </div>
   );
 }
 
