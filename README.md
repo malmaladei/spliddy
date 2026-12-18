@@ -59,6 +59,8 @@ Autogenerierte Migrationen vor dem Commit immer durchlesen.
 
 ## Deployment (Coolify)
 
+Live: https://spliddy.philipp.reruptioncoolify.com
+
 Coolify-Projekt `spliddy`, Environment `production`:
 
 | Ressource | Typ | Einstellungen |
@@ -66,6 +68,6 @@ Coolify-Projekt `spliddy`, Environment `production`:
 | `spliddy-web-prod` | Application aus diesem GitHub-Repo | Branch `main`, Build Pack **Dockerfile**, Base Directory `/`, Dockerfile `/Dockerfile`, Port `8000`, Health Check `/health` |
 | `spliddy-db-prod` | PostgreSQL 18 | Image `postgres:18`, nicht öffentlich erreichbar |
 
-In `spliddy-web-prod` die Umgebungsvariable `DATABASE_URL` auf die **interne** Postgres-URL von `spliddy-db-prod` setzen. Auto-Deploy ist an: ein Push auf `main` baut und deployt neu, Migrationen laufen beim Start.
+In `spliddy-web-prod` die Umgebungsvariable `DATABASE_URL` auf die **interne** Postgres-URL von `spliddy-db-prod` setzen. Auto-Deploy ist an: ein Push auf `main` baut und deployt neu, Migrationen laufen beim Start. Ausgelöst wird das über einen Push-Webhook am Repo (Settings → Webhooks) auf `https://reruptioncoolify.com/webhooks/source/github/events/manual`, das Secret steht nur in Coolify (GitHub Webhook Secret der App).
 
 `compose.yaml` ist nur für die lokale Entwicklung gedacht.
