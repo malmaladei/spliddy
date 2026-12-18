@@ -31,7 +31,8 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/docs/, /^\/openapi\.json/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/docs/, /^\/openapi\.json/, /^\/mcp/],
+        importScripts: ["push-sw.js"],
       },
     }),
   ],

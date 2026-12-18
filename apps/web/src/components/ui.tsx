@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import {
   AnimatePresence,
   animate,
@@ -12,7 +12,6 @@ import {
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
-import type { Person } from "../mock";
 
 /* ------------------------------------------------------------------ */
 /* Federn, wie sie sich auf iOS anfühlen                               */
@@ -36,6 +35,7 @@ export const DirCtx = createContext(1);
 
 const PageCtx = createContext<{ scrollY: MotionValue<number>; setReceded: (v: boolean) => void } | null>(null);
 export const usePage = () => useContext(PageCtx)!;
+export const useMaybePage = () => useContext(PageCtx);
 
 const pageVariants = {
   enter: (dir: number) => (dir > 0 ? { x: "100%", zIndex: 2 } : { x: "-28%", zIndex: 1 }),
@@ -185,13 +185,15 @@ export function GlassIcon({ children, onClick, label }: { children: ReactNode; o
 /* Bausteine                                                           */
 /* ------------------------------------------------------------------ */
 
+export type Person = { name: string; color: string };
+
 export function Avatar({ p, size = 32 }: { p: Person; size?: number }) {
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ring-2 ring-paper"
       style={{ background: p.color, width: size, height: size, fontSize: size * 0.42 }}
     >
-      {p.name[0]}
+      {(p.name || "?").slice(0, 1).toUpperCase()}
     </span>
   );
 }
@@ -223,7 +225,7 @@ export function Stagger({ i, children, className }: { i: number; children: React
 /* ------------------------------------------------------------------ */
 
 let pushToast: (msg: string) => void = () => {};
-export const toast = (msg = "Noch ohne Funktion, kommt bald") => pushToast(msg);
+export const toast = (msg: string) => pushToast(msg);
 
 export function Toaster() {
   const [msg, setMsg] = useState<{ text: string; key: number } | null>(null);
@@ -273,4 +275,268 @@ export function CountUp({ value, format }: { value: number; format: (n: number) 
     return () => controls.stop();
   }, [value, format]);
   return <span ref={ref}>{format(0)}</span>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sheet: federt von unten herein, am Griff wegwischbar                */
+/* ------------------------------------------------------------------ */
+
+export function Sheet({
+  title,
+  onClose,
+  onSave,
+  saveDisabled,
+  saving,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  onSave?: () => void;
+  saveDisabled?: boolean;
+  saving?: boolean;
+  children: ReactNode;
+}) {
+  const drag = useDragControls();
+  const page = useMaybePage();
+  useEffect(() => {
+    page?.setReceded(true);
+    return () => page?.setReceded(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const onDragEnd = (_: unknown, info: PanInfo) => {
+    if (info.offset.y > 140 || info.velocity.y > 600) onClose();
+  };
+  return createPortal(
+    <div className="fixed inset-0 z-50">
+      <motion.div className="absolute inset-0 bg-black/35" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+      <motion.div
+        className="absolute inset-x-0 bottom-0 mx-auto flex max-w-md flex-col rounded-t-[28px] bg-paper shadow-2xl"
+        style={{ top: "max(env(safe-area-inset-top), 24px)", marginTop: 12 }}
+        initial={{ y: "100%" }}
+        animate={{ y: 0 }}
+        exit={{ y: "100%" }}
+        transition={spring.sheet}
+        drag="y"
+        dragControls={drag}
+        dragListener={false}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0.05, bottom: 1 }}
+        onDragEnd={onDragEnd}
+      >
+        <div className="touch-none" onPointerDown={(e) => drag.start(e)}>
+          <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-stone-300" />
+          <div className="flex items-center justify-between px-4 py-2">
+            <motion.button whileTap={{ scale: 0.85 }} onClick={onClose} aria-label="Abbrechen" className="glass rounded-full p-2 text-stone-600">
+              <X size={18} />
+            </motion.button>
+            <span className="font-semibold">{title}</span>
+            {onSave ? (
+              <motion.button
+                whileTap={{ scale: 0.85 }}
+                animate={{ scale: saveDisabled ? 0.9 : 1, opacity: saveDisabled ? 0.4 : 1 }}
+                transition={spring.snappy}
+                onClick={() => !saveDisabled && !saving && onSave()}
+                aria-label="Speichern"
+                className="glass-tint rounded-full p-2 text-white"
+              >
+                {saving ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} strokeWidth={2.6} />}
+              </motion.button>
+            ) : (
+              <span className="w-9" />
+            )}
+          </div>
+        </div>
+        <div className="no-scrollbar flex-1 overflow-y-auto pb-[max(env(safe-area-inset-bottom),24px)]">{children}</div>
+      </motion.div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Kleine Bausteine für Formulare und Listen                           */
+/* ------------------------------------------------------------------ */
+
+export function Section({ title, children, className = "", action }: { title?: string; children: ReactNode; className?: string; action?: ReactNode }) {
+  return (
+    <section className={`mt-6 ${className}`}>
+      {(title || action) && (
+        <div className="mb-2 flex items-center justify-between px-1">
+          <h2 className="text-[13px] font-semibold tracking-wide text-stone-500 uppercase">{title}</h2>
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Row({
+  icon,
+  tint,
+  label,
+  hint,
+  onClick,
+  danger,
+  chevron = true,
+  children,
+}: {
+  icon?: ReactNode;
+  tint?: string;
+  label: ReactNode;
+  hint?: ReactNode;
+  onClick?: () => void;
+  danger?: boolean;
+  chevron?: boolean;
+  children?: ReactNode;
+}) {
+  const Comp = onClick ? motion.button : motion.div;
+  return (
+    <Comp
+      onClick={onClick}
+      whileTap={onClick ? { backgroundColor: "rgb(245 245 244)" } : undefined}
+      className="flex w-full items-center gap-3 px-4 py-3 text-left"
+    >
+      {icon && (
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: tint ?? "#64748b" }}>
+          {icon}
+        </span>
+      )}
+      <span className={`min-w-0 flex-1 truncate ${danger ? "text-minus" : ""}`}>{label}</span>
+      {hint && <span className="shrink-0 text-sm text-stone-400">{hint}</span>}
+      {children}
+      {onClick && chevron && <ChevronRight size={18} className="shrink-0 text-stone-300" />}
+    </Comp>
+  );
+}
+
+export function Field({
+  value,
+  onChange,
+  placeholder,
+  type = "text",
+  inputMode,
+  className = "",
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  type?: string;
+  inputMode?: "decimal" | "text" | "numeric";
+  className?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <input
+      value={value}
+      type={type}
+      inputMode={inputMode}
+      autoFocus={autoFocus}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+      className={`w-full rounded-xl bg-white px-4 py-3 text-[17px] outline-none placeholder:text-stone-400 ${className}`}
+    />
+  );
+}
+
+export function Button({
+  children,
+  onClick,
+  variant = "primary",
+  disabled,
+  loading,
+  className = "",
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  variant?: "primary" | "glass" | "danger" | "soft";
+  disabled?: boolean;
+  loading?: boolean;
+  className?: string;
+}) {
+  const styles = {
+    primary: "glass-tint text-white",
+    glass: "glass text-brand",
+    danger: "bg-minus/10 text-minus",
+    soft: "bg-brand-soft text-brand",
+  }[variant];
+  return (
+    <motion.button
+      whileTap={{ scale: 0.95 }}
+      transition={spring.snappy}
+      disabled={disabled || loading}
+      onClick={onClick}
+      className={`flex items-center justify-center gap-2 rounded-full px-5 py-3 font-semibold disabled:opacity-40 ${styles} ${className}`}
+    >
+      {loading && <Loader2 size={18} className="animate-spin" />}
+      {children}
+    </motion.button>
+  );
+}
+
+export function Spinner({ className = "" }: { className?: string }) {
+  return (
+    <div className={`flex justify-center py-10 text-stone-400 ${className}`}>
+      <Loader2 className="animate-spin" />
+    </div>
+  );
+}
+
+export function Empty({ emoji, title, text, children }: { emoji: string; title: string; text?: string; children?: ReactNode }) {
+  return (
+    <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="flex flex-col items-center px-6 py-12 text-center">
+      <div className="text-5xl">{emoji}</div>
+      <div className="mt-3 text-lg font-semibold">{title}</div>
+      {text && <p className="mt-1 text-sm text-stone-500">{text}</p>}
+      {children && <div className="mt-4">{children}</div>}
+    </motion.div>
+  );
+}
+
+/** Auswahl als Pillen (wie Segment-Control, aber mehrzeilig möglich). */
+export function Pills<T extends string>({
+  value,
+  options,
+  onChange,
+  id,
+}: {
+  value: T;
+  options: { id: T; label: ReactNode }[];
+  onChange: (v: T) => void;
+  id: string;
+}) {
+  return (
+    <div className="glass flex rounded-full p-1 text-sm font-semibold">
+      {options.map((o) => (
+        <button key={o.id} onClick={() => onChange(o.id)} className="relative flex-1 rounded-full px-2 py-1.5">
+          {value === o.id && (
+            <motion.span layoutId={`pill-${id}`} transition={spring.snappy} className="absolute inset-0 rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,.12)]" />
+          )}
+          <span className={`relative whitespace-nowrap transition-colors ${value === o.id ? "text-ink" : "text-stone-500"}`}>{o.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!on);
+      }}
+      className={`relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors ${on ? "bg-plus" : "bg-stone-300"}`}
+    >
+      <motion.span
+        layout
+        transition={spring.snappy}
+        className="absolute top-[2px] size-[27px] rounded-full bg-white shadow"
+        style={{ left: on ? 22 : 2 }}
+      />
+    </button>
+  );
 }
