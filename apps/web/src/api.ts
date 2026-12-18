@@ -14,6 +14,8 @@ export type Group = {
   invite_code?: string;
   my_balance?: string;
   total?: string;
+  /** Persönlicher Anzeigezeitraum für die Ausgaben-Kachel */
+  period?: "month" | "year" | "all";
 };
 export type Kind = "expense" | "income" | "transfer";
 export type SplitMode = "equal" | "shares" | "percent" | "amounts";

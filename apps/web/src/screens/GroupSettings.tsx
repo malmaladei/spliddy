@@ -3,7 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, memberMap, money, type Group, type Member } from "../api";
-import { Avatar, Button, Card, Empty, Field, NavBar, Page, Row, Section, Sheet, Spinner, Toggle, toast } from "../components/ui";
+import { Avatar, Button, Card, Empty, Field, NavBar, Page, Pills, Row, Section, Sheet, Spinner, Toggle, toast } from "../components/ui";
 import { queryClient, useAction, useActivity, useEntries, useGroup, useRecurring } from "../queries";
 import { fmtDateTime } from "./EntryDetail";
 import { shareInvite } from "./Group";
@@ -60,6 +60,23 @@ export default function GroupSettings() {
               </div>
             </div>
           </Card>
+        </Section>
+
+        <Section title="Ausgaben-Anzeige">
+          <Pills
+            id="period"
+            value={g.period ?? "month"}
+            onChange={async (period) => {
+              await api(`/api/groups/${id}/me`, { method: "PATCH", json: { period } });
+              refresh(id);
+            }}
+            options={[
+              { id: "month", label: "Dieser Monat" },
+              { id: "year", label: "Dieses Jahr" },
+              { id: "all", label: "Gesamt" },
+            ]}
+          />
+          <p className="mt-2 px-2 text-[13px] text-stone-500">Welchen Zeitraum die Ausgaben-Kachel oben in der Gruppe zeigt. Gilt nur für dich.</p>
         </Section>
 
         <Section title="Mitglieder" action={<button onClick={() => setMember("new")} className="flex items-center gap-1 text-[13px] font-semibold text-brand"><UserPlus size={14} /> Hinzufügen</button>}>
