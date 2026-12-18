@@ -79,7 +79,11 @@ function GroupBody({ g }: { g: G }) {
   const balances = useBalances(g.id);
   const sheetOpen = location.pathname.endsWith("/neu");
   const mine = num(balances.data?.balances.find((b) => b.member_id === g.me)?.balance ?? g.my_balance);
-  const total = num(balances.data?.total ?? g.total);
+  const period = g.period ?? "month";
+  const now = new Date();
+  const periodStats = useStats(g.id, period === "all" ? {} : { from: period === "month" ? `${ym(now)}-01` : `${now.getFullYear()}-01-01` });
+  const total = period === "all" ? num(balances.data?.total ?? g.total) : num(periodStats.data?.total);
+  const totalLabel = period === "all" ? "Gesamt" : period === "month" ? now.toLocaleDateString("de-DE", { month: "long" }) : String(now.getFullYear());
   const members = g.members.filter((m) => !m.archived);
 
   useEffect(() => sessionStorage.setItem(`tab-${g.id}`, tab), [g.id, tab]);
@@ -126,7 +130,7 @@ function GroupBody({ g }: { g: G }) {
         <div className="mt-5 grid grid-cols-2 gap-3">
           <Stagger i={1}>
             <Card className="p-4">
-              <div className="text-xs font-medium tracking-wide text-stone-500 uppercase">Gesamt</div>
+              <div className="text-xs font-medium tracking-wide text-stone-500 uppercase">{totalLabel}</div>
               <div className="tabular mt-1 text-xl font-bold">
                 <CountUp value={total} format={(n) => money(n, g.currency)} />
               </div>

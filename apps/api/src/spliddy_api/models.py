@@ -161,6 +161,8 @@ class GroupAccess(Timestamped, Base):
     group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     notify: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Zeitraum für die Ausgaben-Kachel in der Gruppe: month | year | all
+    period: Mapped[str] = mapped_column(String(10), default="month", server_default="month")
 
 
 class Member(Timestamped, Base):

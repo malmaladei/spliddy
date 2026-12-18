@@ -3,7 +3,7 @@
 import secrets
 import uuid
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -55,7 +55,11 @@ def member_json(m: Member) -> dict:
 
 
 def group_json(g: Group, user: User, with_invite: bool = True) -> dict:
+    from sqlalchemy.orm import object_session
+
     me = my_member(g, user)
+    db = object_session(g)
+    access = db.get(GroupAccess, (g.id, user.id)) if db else None
     out = {
         "id": str(g.id),
         "name": g.name,
@@ -66,6 +70,7 @@ def group_json(g: Group, user: User, with_invite: bool = True) -> dict:
         "me": str(me.id) if me else None,
         "currencies": [{"code": c.code, "rate": str(c.rate)} for c in g.currencies],
         "created_at": g.created_at.isoformat() if g.created_at else None,
+        "period": access.period if access else "month",
     }
     if with_invite:
         out["invite_code"] = g.invite_code
@@ -185,6 +190,22 @@ def delete_group(group_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
     g.deleted_at = now()
     db.commit()
     return {"ok": True}
+
+
+class MySettings(BaseModel):
+    period: Literal["month", "year", "all"] | None = None
+    notify: bool | None = None
+
+
+@router.patch("/groups/{group_id}/me")
+def patch_my_settings(group_id: uuid.UUID, body: MySettings, user: CurrentUser, db: DB) -> dict:
+    """Persönliche Einstellungen für diese Gruppe (z. B. Anzeigezeitraum)."""
+    g = get_group_for(db, user, group_id)
+    acc = db.get(GroupAccess, (g.id, user.id))
+    for field, value in body.model_dump(exclude_none=True).items():
+        setattr(acc, field, value)
+    db.commit()
+    return group_json(g, user)
 
 
 @router.post("/groups/{group_id}/leave")

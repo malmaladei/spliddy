@@ -292,3 +292,12 @@ def test_claim_member(client, other_client) -> None:
     assert members["Philipp"] is None and members["Kim"] is not None
     other_client.post(f"/api/invites/{g['invite_code']}/join", json={"member_id": m["Leonie"]})
     assert client.post(f"/api/groups/{g['id']}/members/{m['Leonie']}/claim").status_code == 400
+
+
+def test_my_period(client) -> None:
+    g = make_group(client)
+    assert g["period"] == "month"
+    r = client.patch(f"/api/groups/{g['id']}/me", json={"period": "all"})
+    assert r.json()["period"] == "all"
+    assert client.get(f"/api/groups/{g['id']}").json()["period"] == "all"
+    assert client.patch(f"/api/groups/{g['id']}/me", json={"period": "decade"}).status_code == 422
