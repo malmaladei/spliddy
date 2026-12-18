@@ -8,7 +8,7 @@ Selbst gehosteter Ersatz für die iOS-App „Splid“: gemeinsame Ausgaben erfas
 apps/
   api/        FastAPI-Backend (Python 3.13, uv, SQLAlchemy, Alembic)
   web/        PWA-Frontend (React, Vite, Tailwind), wird von der API mit ausgeliefert
-Dockerfile    Gesamt-Image: baut apps/web und packt es zur API
+Dockerfile    einziges Image (Build-Kontext Repo-Root): baut apps/web und packt es zur API
 compose.yaml  Stack für lokal (app + Postgres 18)
 ```
 
