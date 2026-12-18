@@ -355,6 +355,7 @@ def register_verify(body: VerifyIn, request: Request, response: Response, db: DB
             public_key=verified.credential_public_key,
             sign_count=verified.sign_count,
             transports=transports,
+            rp_id=rp_id,
             name=(body.device_name or _device_name(request))[:80],
         )
     )
@@ -404,6 +405,7 @@ def login_verify(body: VerifyIn, request: Request, response: Response, db: DB) -
         raise HTTPException(400, f"Anmeldung fehlgeschlagen: {e}") from e
     cred.sign_count = verified.new_sign_count
     cred.last_used_at = now()
+    cred.rp_id = rp_id
     db.commit()
     current = optional_user(request, db)
     if current is not None and current.guest:
@@ -511,14 +513,18 @@ def delete_passkey(cred_id: str, user: CurrentUser, db: DB) -> dict:
     return {"ok": True}
 
 
-@router.post("/login-link")
-def create_login_link(user: CurrentUser, db: DB) -> dict:
-    """Einmal-Link (15 Minuten), um auf einem weiteren Gerät einen Passkey anzulegen."""
+def new_login_link(db: Session, user: User, minutes: int = 15) -> dict:
     token = secrets.token_urlsafe(24)
-    expires = now() + timedelta(minutes=15)
+    expires = now() + timedelta(minutes=minutes)
     db.add(LoginLink(token_hash=hash_token(token), user_id=user.id, expires_at=expires))
     db.commit()
     return {"token": token, "expires_at": expires.isoformat()}
+
+
+@router.post("/login-link")
+def create_login_link(user: CurrentUser, db: DB) -> dict:
+    """Einmal-Link (15 Minuten), um auf einem weiteren Gerät einen Passkey anzulegen."""
+    return new_login_link(db, user)
 
 
 @router.get("/login-link/{token}")

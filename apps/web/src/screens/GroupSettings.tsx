@@ -1,10 +1,10 @@
-import { Archive, ArchiveRestore, Coins, Copy, FileDown, FileSpreadsheet, History, LogOut, Pencil, RefreshCw, Repeat, Share, Trash2, UserCheck, UserPlus } from "lucide-react";
+import { Archive, ArchiveRestore, Coins, Copy, FileDown, KeyRound, FileSpreadsheet, History, LogOut, Pencil, RefreshCw, Repeat, Share, Trash2, UserCheck, UserPlus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, memberMap, money, type Group, type Member } from "../api";
 import { Avatar, Button, Card, Empty, Field, NavBar, Page, Pills, Row, Section, Sheet, Spinner, Toggle, toast } from "../components/ui";
-import { queryClient, useAction, useActivity, useEntries, useGroup, useRecurring } from "../queries";
+import { queryClient, useAction, useAuth, useActivity, useEntries, useGroup, useRecurring } from "../queries";
 import { fmtDateTime } from "./EntryDetail";
 import { shareInvite } from "./Group";
 
@@ -192,7 +192,43 @@ function EditGroupSheet({ g, onClose }: { g: Group; onClose: () => void }) {
   );
 }
 
+/** Anmelde-Link für eine Person, deren Passkey nach einem Domainwechsel nicht mehr passt. */
+function LoginLinkButton({ g, member }: { g: Group; member: Member }) {
+  const [busy, setBusy] = useState(false);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const { token } = await api<{ token: string }>(`/api/groups/${g.id}/members/${member.id}/login-link`, { method: "POST" });
+      const url = `${location.origin}/login/${token}`;
+      try {
+        if (navigator.share) await navigator.share({ title: "spliddy", text: `Hier kannst du dich bei spliddy wieder anmelden (24 Stunden gültig):`, url });
+        else {
+          await navigator.clipboard.writeText(url);
+          toast("Anmelde-Link kopiert, 24 Stunden gültig");
+        }
+      } catch {
+        /* Teilen abgebrochen */
+      }
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button variant="soft" className="w-full" loading={busy} onClick={create}>
+        <KeyRound size={18} /> Anmelde-Link für {member.name}
+      </Button>
+      <p className="px-2 pb-2 text-center text-[13px] text-stone-500">
+        Falls {member.name} sich hier nicht mehr anmelden kann, etwa nach einem Domainwechsel. Der Link legt einen neuen Passkey an.
+      </p>
+    </>
+  );
+}
+
 function MemberSheet({ g, member, onClose }: { g: Group; member: Member | null; onClose: () => void }) {
+  const myId = useAuth().data?.user?.id;
   const [name, setName] = useState(member?.name ?? "");
   const [color, setColor] = useState(member?.color ?? COLORS[g.members.length % COLORS.length]);
   const [busy, setBusy] = useState(false);
@@ -233,6 +269,7 @@ function MemberSheet({ g, member, onClose }: { g: Group; member: Member | null; 
                 <UserCheck size={18} /> Das bin ich
               </Button>
             )}
+            {member.user_id && member.user_id !== myId && <LoginLinkButton g={g} member={member} />}
             <Button variant="glass" className="w-full" onClick={() => run(() => api(`/api/groups/${g.id}/members/${member.id}`, { method: "PATCH", json: { archived: !member.archived } }))}>
               {member.archived ? <><ArchiveRestore size={18} /> Wieder aktivieren</> : <><Archive size={18} /> Archivieren</>}
             </Button>
