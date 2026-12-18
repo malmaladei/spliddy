@@ -1,6 +1,6 @@
 // Typen und Hilfen für die spliddy-API (/api/...). Geldbeträge kommen als Strings (Decimal).
 
-export type Member = { id: string; name: string; color: string; user_id: string | null; archived: boolean };
+export type Member = { id: string; name: string; color: string; user_id: string | null; archived: boolean; avatar?: string | null };
 export type Currency = { code: string; rate: string };
 export type Group = {
   id: string;
@@ -94,7 +94,7 @@ export type Activity = {
   currency: string;
   kind: Kind;
 };
-export type User = { id: string; name: string };
+export type User = { id: string; name: string; avatar?: string | null };
 
 export class ApiError extends Error {
   constructor(

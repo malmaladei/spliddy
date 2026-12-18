@@ -51,7 +51,16 @@ def my_member(g: Group, user: User) -> Member | None:
 
 
 def member_json(m: Member) -> dict:
-    return {"id": str(m.id), "name": m.name, "color": m.color, "user_id": str(m.user_id) if m.user_id else None, "archived": m.archived}
+    from spliddy_api.auth import avatar_url
+
+    return {
+        "id": str(m.id),
+        "name": m.name,
+        "color": m.color,
+        "user_id": str(m.user_id) if m.user_id else None,
+        "archived": m.archived,
+        "avatar": avatar_url(m.user) if m.user_id else None,
+    }
 
 
 def group_json(g: Group, user: User, with_invite: bool = True) -> dict:

@@ -16,7 +16,7 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 import webauthn
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -43,6 +43,16 @@ COOKIE = "spliddy_session"
 SESSION_DAYS = 365
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 DB = Annotated[Session, Depends(get_session)]
+
+
+def avatar_url(user: "User | None") -> str | None:
+    if user is None or user.avatar_updated_at is None:
+        return None
+    return f"/api/users/{user.id}/avatar?v={int(user.avatar_updated_at.timestamp())}"
+
+
+def user_json(user: "User") -> dict:
+    return {"id": str(user.id), "name": user.name, "avatar": avatar_url(user)}
 
 
 def now() -> datetime:
@@ -160,7 +170,7 @@ def _user_count(db: Session) -> int:
 @router.get("/status")
 def status(db: DB, user: Annotated[User | None, Depends(optional_user)]) -> dict:
     return {
-        "user": {"id": str(user.id), "name": user.name} if user else None,
+        "user": user_json(user) if user else None,
         "setup": _user_count(db) == 0,
     }
 
@@ -256,7 +266,7 @@ def register_verify(body: VerifyIn, request: Request, response: Response, db: DB
     )
     db.commit()
     start_session(db, user, request, response)
-    return {"user": {"id": str(user.id), "name": user.name}}
+    return {"user": user_json(user)}
 
 
 def _device_name(request: Request) -> str:
@@ -302,7 +312,7 @@ def login_verify(body: VerifyIn, request: Request, response: Response, db: DB) -
     cred.last_used_at = now()
     db.commit()
     start_session(db, cred.user, request, response)
-    return {"user": {"id": str(cred.user.id), "name": cred.user.name}}
+    return {"user": user_json(cred.user)}
 
 
 @router.post("/logout")
@@ -326,7 +336,50 @@ class NameIn(BaseModel):
 def rename(body: NameIn, user: CurrentUser, db: DB) -> dict:
     user.name = body.name.strip()
     db.commit()
-    return {"id": str(user.id), "name": user.name}
+    return user_json(user)
+
+
+AVATAR_TYPES = {"image/jpeg", "image/png", "image/webp"}
+MAX_AVATAR = 2 * 1024 * 1024
+
+
+@router.put("/me/avatar")
+async def set_avatar(user: CurrentUser, db: DB, file: Annotated[UploadFile, File()]) -> dict:
+    ctype = (file.content_type or "").split(";")[0].strip().lower()
+    if ctype not in AVATAR_TYPES:
+        raise HTTPException(400, "Bitte ein JPEG-, PNG- oder WebP-Bild")
+    data = await file.read(MAX_AVATAR + 1)
+    if len(data) > MAX_AVATAR:
+        raise HTTPException(413, "Bild ist zu groß (max. 2 MB)")
+    user.avatar, user.avatar_type, user.avatar_updated_at = data, ctype, now()
+    db.commit()
+    return user_json(user)
+
+
+@router.delete("/me/avatar")
+def delete_avatar(user: CurrentUser, db: DB) -> dict:
+    user.avatar = user.avatar_type = user.avatar_updated_at = None
+    db.commit()
+    return user_json(user)
+
+
+users_router = APIRouter(prefix="/api/users", tags=["auth"])
+
+
+@users_router.get("/{user_id}/avatar")
+def get_avatar(user_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
+    """Profilfoto: nur für das eigene Konto und Personen aus gemeinsamen Gruppen."""
+    from spliddy_api.models import GroupAccess
+
+    if user_id != user.id:
+        mine = select(GroupAccess.group_id).where(GroupAccess.user_id == user.id)
+        shared = db.scalar(select(GroupAccess.group_id).where(GroupAccess.user_id == user_id, GroupAccess.group_id.in_(mine)).limit(1))
+        if not shared:
+            raise HTTPException(404)
+    target = db.get(User, user_id)
+    if not target or target.avatar is None:
+        raise HTTPException(404)
+    return Response(target.avatar, media_type=target.avatar_type or "image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.get("/passkeys")

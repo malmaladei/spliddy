@@ -12,3 +12,15 @@ export async function compressImage(file: File, max = 1600, quality = 0.82): Pro
     return file; // z. B. HEIC in Browsern ohne Unterstützung: Original hochladen
   }
 }
+
+/** Quadratisch zuschneiden und verkleinern, für Profilfotos. */
+export async function squareImage(file: File, size = 512, quality = 0.85): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = Math.min(size, side);
+  canvas
+    .getContext("2d")!
+    .drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+  return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Bild nicht lesbar"))), "image/jpeg", quality));
+}

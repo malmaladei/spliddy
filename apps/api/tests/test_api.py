@@ -301,3 +301,19 @@ def test_my_period(client) -> None:
     assert r.json()["period"] == "all"
     assert client.get(f"/api/groups/{g['id']}").json()["period"] == "all"
     assert client.patch(f"/api/groups/{g['id']}/me", json={"period": "decade"}).status_code == 422
+
+
+def test_avatar(client, other_client, app) -> None:
+    g = make_group(client)
+    r = client.put("/api/auth/me/avatar", files={"file": ("me.jpg", b"\xff\xd8jpeg", "image/jpeg")})
+    assert r.status_code == 200, r.text
+    url = r.json()["avatar"]
+    assert url and client.get(url).content == b"\xff\xd8jpeg"
+    assert client.get("/api/auth/status").json()["user"]["avatar"] == url
+    me = next(m for m in client.get(f"/api/groups/{g['id']}").json()["members"] if m["name"] == "Philipp")
+    assert me["avatar"] == url
+    assert other_client.get(url).status_code == 404  # keine gemeinsame Gruppe
+    other_client.post(f"/api/invites/{g['invite_code']}/join", json={})
+    assert other_client.get(url).status_code == 200
+    assert client.put("/api/auth/me/avatar", files={"file": ("x.gif", b"GIF", "image/gif")}).status_code == 400
+    assert client.delete("/api/auth/me/avatar").json()["avatar"] is None
