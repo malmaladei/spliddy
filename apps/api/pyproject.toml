@@ -9,6 +9,13 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "sqlalchemy>=2.0",
     "alembic>=1.14",
+    "webauthn>=2.5",
+    "mcp>=1.20",
+    "pdfplumber>=0.11",
+    "fpdf2>=2.8",
+    "pywebpush>=2.0",
+    "httpx>=0.28",
+    "python-multipart>=0.0.20",
 ]
 
 [dependency-groups]

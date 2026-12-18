@@ -1,4 +1,7 @@
+import asyncio
+import contextlib
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated
 
@@ -7,9 +10,26 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from spliddy_api import auth, entries, extras, groups, push, recurring, splid_import
 from spliddy_api.db import get_session
+from spliddy_api.mcp_server import MCPAuthMiddleware, lifespan_manager
 
-app = FastAPI(title="spliddy")
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    task = None
+    if os.environ.get("DATABASE_URL") and os.environ.get("DISABLE_SCHEDULER") != "1":
+        task = asyncio.create_task(recurring.scheduler())
+    async with lifespan_manager():
+        yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="spliddy", lifespan=lifespan)
+for module in (auth, groups, entries, extras, recurring, push, splid_import):
+    app.include_router(module.router)
+app.add_middleware(MCPAuthMiddleware)
 
 
 @app.get("/health")
@@ -33,7 +53,7 @@ if WEB_DIR.is_dir():
 
     @app.get("/{path:path}", include_in_schema=False)
     def web(path: str) -> FileResponse:
-        if path.startswith("api/"):
+        if path.startswith(("api/", "mcp")):
             raise HTTPException(status_code=404)
         file = (WEB_DIR / path).resolve()
         if path and file.is_file() and file.is_relative_to(WEB_DIR):

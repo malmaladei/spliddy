@@ -42,6 +42,12 @@ def get_engine() -> Engine:
     return _engine
 
 
+def session_factory() -> sessionmaker[Session]:
+    get_engine()
+    assert _session_factory is not None
+    return _session_factory
+
+
 def get_session() -> Iterator[Session]:
     """FastAPI-Dependency: eine Session pro Request."""
     get_engine()

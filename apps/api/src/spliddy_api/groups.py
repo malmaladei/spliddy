@@ -1,0 +1,312 @@
+"""Gruppen, Mitglieder, Einladungen und Fremdwährungen."""
+
+import secrets
+import uuid
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from spliddy_api.auth import CurrentUser, optional_user
+from spliddy_api.db import get_session
+from spliddy_api.models import Group, GroupAccess, GroupCurrency, Member, User
+
+router = APIRouter(prefix="/api", tags=["groups"])
+DB = Annotated[Session, Depends(get_session)]
+
+COLORS = ["#0f766e", "#f59e0b", "#8b5cf6", "#ec4899", "#0ea5e9", "#ef4444", "#22c55e", "#6366f1", "#14b8a6", "#f97316"]
+TINTS = ["#ccfbf1", "#dbeafe", "#fce7f3", "#fef3c7", "#ede9fe", "#dcfce7", "#ffe4e6", "#e0f2fe"]
+
+
+def new_invite_code() -> str:
+    return secrets.token_urlsafe(9)
+
+
+def get_group_for(db: Session, user: User, group_id: uuid.UUID) -> Group:
+    """Gruppe laden und prüfen, dass das Konto Zugriff hat."""
+    g = db.get(Group, group_id)
+    if not g or g.deleted_at is not None:
+        raise HTTPException(404, "Gruppe nicht gefunden")
+    if not db.get(GroupAccess, (g.id, user.id)):
+        raise HTTPException(403, "Kein Zugriff auf diese Gruppe")
+    return g
+
+
+def user_groups(db: Session, user: User) -> list[Group]:
+    return list(
+        db.scalars(
+            select(Group)
+            .join(GroupAccess, GroupAccess.group_id == Group.id)
+            .where(GroupAccess.user_id == user.id, Group.deleted_at.is_(None))
+            .order_by(Group.created_at)
+        )
+    )
+
+
+def my_member(g: Group, user: User) -> Member | None:
+    return next((m for m in g.members if m.user_id == user.id), None)
+
+
+def member_json(m: Member) -> dict:
+    return {"id": str(m.id), "name": m.name, "color": m.color, "user_id": str(m.user_id) if m.user_id else None, "archived": m.archived}
+
+
+def group_json(g: Group, user: User, with_invite: bool = True) -> dict:
+    me = my_member(g, user)
+    out = {
+        "id": str(g.id),
+        "name": g.name,
+        "emoji": g.emoji,
+        "color": g.color,
+        "currency": g.currency,
+        "members": [member_json(m) for m in g.members],
+        "me": str(me.id) if me else None,
+        "currencies": [{"code": c.code, "rate": str(c.rate)} for c in g.currencies],
+        "created_at": g.created_at.isoformat() if g.created_at else None,
+    }
+    if with_invite:
+        out["invite_code"] = g.invite_code
+    return out
+
+
+def grant_access_by_invite(db: Session, user: User, invite: str, member_id: uuid.UUID | None = None) -> Group:
+    g = db.scalar(select(Group).where(Group.invite_code == invite, Group.deleted_at.is_(None)))
+    if not g:
+        raise HTTPException(404, "Einladung ungültig")
+    if not db.get(GroupAccess, (g.id, user.id)):
+        db.add(GroupAccess(group_id=g.id, user_id=user.id))
+    if my_member(g, user) is None:
+        member = None
+        if member_id:
+            member = next((m for m in g.members if m.id == member_id), None)
+            if member is None or member.user_id is not None:
+                raise HTTPException(400, "Diese Person ist schon mit einem Konto verbunden")
+        else:
+            # Gleichnamige Person ohne Konto übernehmen, sonst neu anlegen.
+            member = next((m for m in g.members if m.user_id is None and m.name.lower() == user.name.lower()), None)
+        if member is None:
+            member = Member(group=g, name=user.name, color=COLORS[len(g.members) % len(COLORS)])
+            db.add(member)
+        member.user_id = user.id
+    db.flush()
+    return g
+
+
+# --- Gruppen ------------------------------------------------------------------
+
+
+class MemberIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    color: str | None = Field(default=None, max_length=16)
+
+
+class GroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    emoji: str = Field(default="👥", max_length=16)
+    color: str | None = Field(default=None, max_length=16)
+    currency: str = Field(default="EUR", min_length=3, max_length=3)
+    members: list[MemberIn] = []
+
+
+class GroupPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    emoji: str | None = Field(default=None, max_length=16)
+    color: str | None = Field(default=None, max_length=16)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+
+
+def create_group(db: Session, user: User, body: GroupIn) -> Group:
+    n = len(user_groups(db, user))
+    g = Group(
+        name=body.name.strip(),
+        emoji=body.emoji or "👥",
+        color=body.color or TINTS[n % len(TINTS)],
+        currency=body.currency.upper(),
+        invite_code=new_invite_code(),
+    )
+    db.add(g)
+    db.flush()
+    db.add(GroupAccess(group_id=g.id, user_id=user.id))
+    db.add(Member(group=g, name=user.name, color=COLORS[0], user_id=user.id))
+    for i, m in enumerate(body.members, start=1):
+        if m.name.strip().lower() == user.name.lower():
+            continue
+        db.add(Member(group=g, name=m.name.strip(), color=m.color or COLORS[i % len(COLORS)]))
+    db.commit()
+    db.refresh(g)
+    return g
+
+
+@router.get("/groups")
+def list_groups(user: CurrentUser, db: DB) -> list[dict]:
+    from spliddy_api.entries import balances_for, group_total
+
+    out = []
+    for g in user_groups(db, user):
+        data = group_json(g, user, with_invite=False)
+        bal = balances_for(db, g)
+        data["my_balance"] = str(bal.get(uuid.UUID(data["me"]), Decimal(0))) if data["me"] else "0.00"
+        data["total"] = str(group_total(db, g))
+        out.append(data)
+    return out
+
+
+@router.post("/groups")
+def post_group(body: GroupIn, user: CurrentUser, db: DB) -> dict:
+    return group_json(create_group(db, user, body), user)
+
+
+@router.get("/groups/{group_id}")
+def get_group(group_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    from spliddy_api.recurring import run_due
+
+    g = get_group_for(db, user, group_id)
+    run_due(db, g.id)
+    return group_json(g, user)
+
+
+@router.patch("/groups/{group_id}")
+def patch_group(group_id: uuid.UUID, body: GroupPatch, user: CurrentUser, db: DB) -> dict:
+    g = get_group_for(db, user, group_id)
+    for field, value in body.model_dump(exclude_none=True).items():
+        setattr(g, field, value.upper() if field == "currency" else value)
+    db.commit()
+    return group_json(g, user)
+
+
+@router.delete("/groups/{group_id}")
+def delete_group(group_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    from spliddy_api.auth import now
+
+    g = get_group_for(db, user, group_id)
+    g.deleted_at = now()
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/groups/{group_id}/leave")
+def leave_group(group_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    g = get_group_for(db, user, group_id)
+    acc = db.get(GroupAccess, (g.id, user.id))
+    db.delete(acc)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/groups/{group_id}/invite/reset")
+def reset_invite(group_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    g = get_group_for(db, user, group_id)
+    g.invite_code = new_invite_code()
+    db.commit()
+    return group_json(g, user)
+
+
+# --- Mitglieder ---------------------------------------------------------------
+
+
+class MemberPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    color: str | None = Field(default=None, max_length=16)
+    archived: bool | None = None
+
+
+@router.post("/groups/{group_id}/members")
+def add_member(group_id: uuid.UUID, body: MemberIn, user: CurrentUser, db: DB) -> dict:
+    g = get_group_for(db, user, group_id)
+    m = Member(group=g, name=body.name.strip(), color=body.color or COLORS[len(g.members) % len(COLORS)])
+    db.add(m)
+    db.commit()
+    return member_json(m)
+
+
+@router.patch("/groups/{group_id}/members/{member_id}")
+def patch_member(group_id: uuid.UUID, member_id: uuid.UUID, body: MemberPatch, user: CurrentUser, db: DB) -> dict:
+    g = get_group_for(db, user, group_id)
+    m = next((m for m in g.members if m.id == member_id), None)
+    if not m:
+        raise HTTPException(404)
+    for field, value in body.model_dump(exclude_none=True).items():
+        setattr(m, field, value)
+    db.commit()
+    return member_json(m)
+
+
+@router.delete("/groups/{group_id}/members/{member_id}")
+def delete_member(group_id: uuid.UUID, member_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """Nur möglich, solange die Person in keinem Eintrag vorkommt. Sonst archivieren."""
+    from spliddy_api.models import EntryPart
+
+    g = get_group_for(db, user, group_id)
+    m = next((m for m in g.members if m.id == member_id), None)
+    if not m:
+        raise HTTPException(404)
+    if db.scalar(select(EntryPart).where(EntryPart.member_id == m.id).limit(1)):
+        raise HTTPException(400, "Person kommt in Einträgen vor und kann nur archiviert werden")
+    db.delete(m)
+    db.commit()
+    return {"ok": True}
+
+
+# --- Einladungen ----------------------------------------------------------------
+
+
+@router.get("/invites/{code}")
+def invite_info(code: str, db: DB, user: Annotated[User | None, Depends(optional_user)]) -> dict:
+    """Öffentlich: was steckt hinter einem Einladungslink?"""
+    g = db.scalar(select(Group).where(Group.invite_code == code, Group.deleted_at.is_(None)))
+    if not g:
+        raise HTTPException(404, "Einladung ungültig")
+    return {
+        "group": {"id": str(g.id), "name": g.name, "emoji": g.emoji, "color": g.color},
+        "members": [{"id": str(m.id), "name": m.name, "color": m.color, "taken": m.user_id is not None} for m in g.members if not m.archived],
+        "joined": bool(user and db.get(GroupAccess, (g.id, user.id))),
+    }
+
+
+class JoinIn(BaseModel):
+    member_id: uuid.UUID | None = None
+
+
+@router.post("/invites/{code}/join")
+def join(code: str, body: JoinIn, user: CurrentUser, db: DB) -> dict:
+    g = grant_access_by_invite(db, user, code, body.member_id)
+    db.commit()
+    return group_json(g, user)
+
+
+# --- Währungen --------------------------------------------------------------------
+
+
+class CurrencyIn(BaseModel):
+    code: str = Field(min_length=3, max_length=3)
+    rate: Decimal = Field(gt=0)
+
+
+@router.put("/groups/{group_id}/currencies")
+def put_currency(group_id: uuid.UUID, body: CurrencyIn, user: CurrentUser, db: DB) -> dict:
+    g = get_group_for(db, user, group_id)
+    code = body.code.upper()
+    if code == g.currency:
+        raise HTTPException(400, "Das ist schon die Gruppenwährung")
+    cur = db.get(GroupCurrency, (g.id, code))
+    if cur:
+        cur.rate = body.rate
+    else:
+        db.add(GroupCurrency(group_id=g.id, code=code, rate=body.rate))
+    db.commit()
+    db.refresh(g)
+    return group_json(g, user)
+
+
+@router.delete("/groups/{group_id}/currencies/{code}")
+def delete_currency(group_id: uuid.UUID, code: str, user: CurrentUser, db: DB) -> dict:
+    g = get_group_for(db, user, group_id)
+    cur = db.get(GroupCurrency, (g.id, code.upper()))
+    if cur:
+        db.delete(cur)
+        db.commit()
+    db.refresh(g)
+    return group_json(g, user)

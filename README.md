@@ -43,6 +43,37 @@ npm run build    # nach dist/
 
 Im Docker-Image landet `dist/` unter `/app/web`, FastAPI liefert es aus (siehe Ende von `main.py`). Unbekannte Pfade bekommen `index.html`, damit das Client-Routing funktioniert. API-Routen kommen künftig unter `/api/`.
 
+## Backend-API
+
+Alle Routen liegen unter `/api/` (OpenAPI-Doku unter `/docs`). Die wichtigsten Bausteine in `apps/api/src/spliddy_api/`:
+
+| Modul | Inhalt |
+|---|---|
+| `auth.py` | Anmeldung per Passkey (WebAuthn), Sitzungs-Cookie, Login-Links für neue Geräte, persönliche API-Tokens |
+| `groups.py` | Gruppen, Mitglieder (auch ohne Konto), Einladungslinks, Fremdwährungen mit Kurs |
+| `entries.py` | Ausgaben, Einnahmen, Überweisungen; Aufteilung gleich/Anteile/Prozent/Beträge, mehrere Zahlende; Salden, Ausgleich, Suche, Statistik, Verlauf, Papierkorb |
+| `money.py` | Cent-genaues Aufteilen und Ausgleich mit wenigen Überweisungen |
+| `extras.py` | Belegfotos, Wechselkurse (EZB via frankfurter.app), Export als CSV und PDF |
+| `recurring.py` | Wiederkehrende Einträge (wöchentlich, monatlich, jährlich) |
+| `splid_import.py` | Import der PDF-„Zusammenfassung“ aus Splid |
+| `push.py` | Web-Push-Mitteilungen bei neuen Einträgen |
+| `mcp_server.py` | MCP-Server für Claude unter `/mcp` |
+
+**Konten:** Das erste Konto kann sich frei registrieren, danach nur noch per Einladungslink einer Gruppe. Passkeys sind an die Domain gebunden (automatisch der aufgerufene Host, fest setzbar per `RP_ID`).
+
+**Push:** VAPID-Schlüssel werden beim ersten Bedarf erzeugt und in der Datenbank gespeichert. Optional fest vorgeben per `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` (nur in Coolify, nie ins Repo).
+
+**MCP:** In den Einstellungen ein Token anlegen, dann `https://<host>/mcp` mit `Authorization: Bearer <token>` verbinden, oder ohne Header die URL `https://<host>/mcp/<token>`. Tools: `list_groups`, `get_balances`, `list_entries`, `spending_summary`, `add_expense`, `add_transfer`, `delete_entry`, `list_categories`.
+
+### Tests
+
+```bash
+cd apps/api
+TEST_DATABASE_URL=postgresql://spliddy:change-me@localhost:5432/spliddy_test uv run pytest
+```
+
+Die Tests setzen die Test-Datenbank bei jedem Lauf komplett neu auf. Mit `SPLID_PDF=/pfad/zur/zusammenfassung.pdf` läuft zusätzlich der Import einer echten Splid-PDF (die Datei gehört nicht ins Repo).
+
 ## Datenbank und Migrationen (Alembic)
 
 Modelle liegen in `apps/api/src/spliddy_api/models.py` (Basis: `spliddy_api.db.Base`), Migrationen in `apps/api/migrations/versions/`. Der API-Container führt beim Start `alembic upgrade head` aus, ein Deployment bringt die Datenbank also automatisch auf den neuesten Stand.
