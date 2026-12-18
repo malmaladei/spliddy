@@ -20,6 +20,16 @@ docker compose up --build
 curl localhost:8000/health/db
 ```
 
+## Entwickeln mit Hot Reload
+
+```bash
+./scripts/dev.sh
+```
+
+Startet Postgres 18 per `docker compose` (nur auf `127.0.0.1:5432` erreichbar), wendet die Alembic-Migrationen an und startet dann die API mit `uvicorn --reload` auf http://localhost:8000 und die PWA mit Vite auf http://localhost:5173. Änderungen in `apps/api` und `apps/web` werden sofort übernommen. Ctrl+C beendet API und Vite, die Datenbank läuft weiter (`docker compose stop db`).
+
+Ist Port 8000 belegt (etwa vom `api`-Container aus `docker compose up`), mit `API_PORT=8001 ./scripts/dev.sh` ausweichen, der Vite-Proxy folgt automatisch.
+
 ## Frontend (PWA)
 
 `apps/web` ist eine installierbare Web-App. Auf dem iPhone in Safari öffnen, „Teilen“ → „Zum Home-Bildschirm“, dann startet sie ohne Browserleiste wie eine App. Aktuell nur ein Klick-Prototyp mit Platzhalterdaten (`src/mock.ts`), ohne Verbindung zur API.
