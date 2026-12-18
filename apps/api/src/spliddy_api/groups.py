@@ -5,7 +5,7 @@ import uuid
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -283,6 +283,35 @@ def claim_member(group_id: uuid.UUID, member_id: uuid.UUID, user: CurrentUser, d
     db.commit()
     db.refresh(g)
     return group_json(g, user)
+
+
+@router.post("/groups/{group_id}/members/{member_id}/login-link")
+def member_login_link(group_id: uuid.UUID, member_id: uuid.UUID, request: Request, user: CurrentUser, db: DB) -> dict:
+    """Anmelde-Link für eine andere Person der Gruppe, deren Passkey auf dieser Domain nicht mehr passt.
+
+    Etwa nach einem Domainwechsel: Passkeys sind an die Domain gebunden. Damit das kein Weg wird,
+    fremde Konten zu übernehmen, geht es nur, solange die Person auf dieser Domain noch nie mit
+    einem Passkey angemeldet war. Der Link legt einen zusätzlichen Passkey an, gilt 24 Stunden und einmal.
+    """
+    from spliddy_api.auth import new_login_link, rp_for
+    from spliddy_api.models import Credential, User
+
+    g = get_group_for(db, user, group_id)
+    m = next((x for x in g.members if x.id == member_id), None)
+    if m is None:
+        raise HTTPException(404, "Person nicht gefunden")
+    if m.user_id is None:
+        raise HTTPException(400, "Diese Person hat noch kein Konto. Schick ihr den Einladungslink.")
+    if m.user_id == user.id:
+        raise HTTPException(400, "Für dich selbst: Einstellungen → Passkeys → Login-Link")
+    target = db.get(User, m.user_id)
+    if target is None or target.guest:
+        raise HTTPException(400, "Diese Person hat noch keinen Passkey")
+    rp_id, _ = rp_for(request)
+    works_here = db.scalar(select(Credential).where(Credential.user_id == target.id, Credential.rp_id == rp_id).limit(1))
+    if works_here is not None:
+        raise HTTPException(403, f"{m.name} hat schon einen Passkey für diese Domain. Einen neuen Login-Link kann {m.name} selbst in den Einstellungen erzeugen.")
+    return new_login_link(db, target, minutes=24 * 60)
 
 
 @router.delete("/groups/{group_id}/members/{member_id}")

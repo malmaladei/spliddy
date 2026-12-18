@@ -72,6 +72,8 @@ class Credential(Timestamped, Base):
     transports: Mapped[list[str] | None] = mapped_column(JsonType, nullable=True)
     name: Mapped[str] = mapped_column(String(80), default="Passkey")
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Domain (RP-ID), auf der der Passkey zuletzt funktioniert hat. Leer bei alten Passkeys.
+    rp_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="credentials")
 

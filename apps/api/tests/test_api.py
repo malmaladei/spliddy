@@ -406,3 +406,28 @@ def test_guest_rate_limit(app, monkeypatch):
             codes.append(c.post("/api/auth/guest", json={}).status_code)
     auth._guest_hits.clear()
     assert codes == [200, 200, 429]
+
+
+def test_member_login_link(client, other_client, db) -> None:
+    from spliddy_api.models import Credential, User
+
+    g = make_group(client, members=("Leonie", "Kim"))
+    m = ids(g)
+    other_client.post(f"/api/invites/{g['invite_code']}/join", json={"member_id": m["Leonie"]})
+    url = f"/api/groups/{g['id']}/members/{{}}/login-link"
+    assert client.post(url.format(m["Kim"])).status_code == 400  # ohne Konto
+    assert client.post(url.format(m["Philipp"])).status_code == 400  # man selbst
+    leonie = db.scalar(select(User).where(User.name == "Leonie"))
+    # alter Passkey ohne bekannte Domain: Link erlaubt
+    db.add(Credential(id=b"old", user_id=leonie.id, public_key=b"k", rp_id=None))
+    db.commit()
+    r = client.post(url.format(m["Leonie"]))
+    assert r.status_code == 200
+    assert client.get(f"/api/auth/login-link/{r.json()['token']}").json()["name"] == "Leonie"
+    # sobald ein Passkey auf dieser Domain funktioniert: gesperrt
+    db.add(Credential(id=b"new", user_id=leonie.id, public_key=b"k", rp_id="testserver"))
+    db.commit()
+    assert client.post(url.format(m["Leonie"])).status_code == 403
+    # fremde Gruppe: kein Zugriff
+    g2 = make_group(other_client, members=())
+    assert client.post(f"/api/groups/{g2['id']}/members/{g2['members'][0]['id']}/login-link").status_code in (403, 404)
