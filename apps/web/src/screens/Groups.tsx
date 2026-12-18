@@ -1,16 +1,25 @@
-import { ChevronRight, Plus, Settings } from "lucide-react";
-import { motion } from "motion/react";
+import { ChevronRight, CloudOff, Plus, Settings, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Card, CountUp, GlassIcon, NavBar, Page, Stagger, spring, toast } from "../components/ui";
-import { ME, balances, eur, groups } from "../mock";
+import { api, money, num, signedMoney, type Group } from "../api";
+import { Card, CountUp, Empty, Field, GlassIcon, NavBar, Page, Section, Sheet, Spinner, Stagger, spring, toast } from "../components/ui";
+import { useAction, useAuth, useGroups, usePendingCount } from "../queries";
 
 const MotionLink = motion.create(Link);
-const signed = (n: number) => (n >= 0 ? "+" : "−") + eur(Math.abs(n));
+const GROUP_EMOJIS = ["🏡", "💑", "✈️", "⛵️", "🏔️", "🎉", "🍽️", "🏖️", "🚗", "🎓", "💍", "🧾"];
+const CURRENCIES = ["EUR", "CHF", "USD", "GBP", "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "JPY"];
 
 export default function Groups() {
+  const groups = useGroups();
+  const auth = useAuth();
   const navigate = useNavigate();
-  const mine = groups.map((g) => balances(g)[ME]);
-  const sum = mine.reduce((a, b) => a + b, 0);
+  const pending = usePendingCount();
+  const [creating, setCreating] = useState(false);
+  const list = groups.data ?? [];
+  // Gesamtsaldo nur über Gruppen in Euro sinnvoll aufsummierbar.
+  const main = list[0]?.currency ?? "EUR";
+  const sum = list.filter((g) => g.currency === main).reduce((a, g) => a + num(g.my_balance), 0);
 
   return (
     <Page
@@ -19,7 +28,7 @@ export default function Groups() {
         <motion.button
           whileTap={{ scale: 0.94 }}
           transition={spring.snappy}
-          onClick={() => toast()}
+          onClick={() => setCreating(true)}
           className="glass flex items-center gap-2 rounded-full px-6 py-3.5 font-semibold text-brand"
         >
           <Plus size={20} strokeWidth={2.6} /> Neue Gruppe
@@ -35,51 +44,158 @@ export default function Groups() {
         }
       />
       <div className="relative px-5 pb-36">
-        <h1 className="text-[34px] leading-tight font-bold tracking-tight">Gruppen</h1>
-
-        <Stagger i={0}>
-          <div className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-teal-600 via-brand to-teal-900 p-5 text-white shadow-xl shadow-brand/25">
-            {/* Lichtreflex wie auf einer Wallet-Karte */}
-            <div className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-white/15 blur-2xl" />
-            <div className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-white/20 ring-inset" />
-            <div className="text-sm/5 opacity-80">Über alle Gruppen</div>
-            <div className="tabular mt-1 text-3xl font-bold">
-              <CountUp value={sum} format={signed} />
-            </div>
-            <div className="mt-1 text-sm opacity-80">{sum >= 0 ? "bekommst du insgesamt zurück" : "schuldest du insgesamt"}</div>
-          </div>
-        </Stagger>
-
-        <div className="mt-6 space-y-3">
-          {groups.map((g, i) => {
-            const b = mine[i];
-            const even = Math.abs(b) < 0.005;
-            return (
-              <Stagger key={g.id} i={i + 1}>
-                <MotionLink to={`/g/${g.id}`} className="block" whileTap={{ scale: 0.97 }} transition={spring.snappy}>
-                  <Card className="flex items-center gap-4 p-4">
-                    <div className="flex size-12 items-center justify-center rounded-2xl text-2xl" style={{ background: g.tint }}>
-                      {g.emoji}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[17px] font-semibold">{g.name}</div>
-                      <div className="truncate text-sm text-stone-500">{g.members.length} Personen</div>
-                    </div>
-                    <div className="text-right">
-                      <div className={`tabular text-[15px] font-semibold ${even ? "text-stone-400" : b > 0 ? "text-plus" : "text-minus"}`}>
-                        {even ? "ausgeglichen" : eur(Math.abs(b))}
-                      </div>
-                      {!even && <div className="text-xs text-stone-400">{b > 0 ? "bekommst du" : "schuldest du"}</div>}
-                    </div>
-                    <ChevronRight size={18} className="text-stone-300" />
-                  </Card>
-                </MotionLink>
-              </Stagger>
-            );
-          })}
+        <div className="flex items-end justify-between">
+          <h1 className="text-[34px] leading-tight font-bold tracking-tight">Gruppen</h1>
+          {pending > 0 && (
+            <span className="glass mb-2 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-stone-600">
+              <CloudOff size={13} /> {pending} noch nicht gesendet
+            </span>
+          )}
         </div>
-      </div>
 
+        {list.length > 0 && (
+          <Stagger i={0}>
+            <div className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-teal-600 via-brand to-teal-900 p-5 text-white shadow-xl shadow-brand/25">
+              <div className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-white/15 blur-2xl" />
+              <div className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-white/20 ring-inset" />
+              <div className="text-sm/5 opacity-80">Hallo {auth.data?.user?.name}, über alle Gruppen</div>
+              <div className="tabular mt-1 text-3xl font-bold">
+                <CountUp value={sum} format={(n) => signedMoney(n, main)} />
+              </div>
+              <div className="mt-1 text-sm opacity-80">
+                {Math.abs(sum) < 0.005 ? "alles ausgeglichen" : sum > 0 ? "bekommst du insgesamt zurück" : "schuldest du insgesamt"}
+              </div>
+            </div>
+          </Stagger>
+        )}
+
+        {groups.isPending ? (
+          <Spinner />
+        ) : list.length === 0 ? (
+          <Empty emoji="👋" title="Noch keine Gruppe" text="Lege eine Gruppe an, etwa für den Alltag zu zweit oder den nächsten Urlaub. Oder importiere eure Splid-Daten in den Einstellungen." />
+        ) : (
+          <div className="mt-6 space-y-3">
+            {list.map((g, i) => (
+              <GroupCard key={g.id} g={g} i={i} />
+            ))}
+          </div>
+        )}
+      </div>
+      <AnimatePresence>{creating && <NewGroupSheet key="new" onClose={() => setCreating(false)} />}</AnimatePresence>
     </Page>
+  );
+}
+
+function GroupCard({ g, i }: { g: Group; i: number }) {
+  const b = num(g.my_balance);
+  const even = Math.abs(b) < 0.005;
+  return (
+    <Stagger i={i + 1}>
+      <MotionLink to={`/g/${g.id}`} className="block" whileTap={{ scale: 0.97 }} transition={spring.snappy}>
+        <Card className="flex items-center gap-4 p-4">
+          <div className="flex size-12 items-center justify-center rounded-2xl text-2xl" style={{ background: g.color }}>
+            {g.emoji}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[17px] font-semibold">{g.name}</div>
+            <div className="truncate text-sm text-stone-500">
+              {g.members.filter((m) => !m.archived).length} Personen · {money(g.total ?? 0, g.currency)}
+            </div>
+          </div>
+          <div className="text-right">
+            <div className={`tabular text-[15px] font-semibold ${even ? "text-stone-400" : b > 0 ? "text-plus" : "text-minus"}`}>
+              {even ? "ausgeglichen" : money(Math.abs(b), g.currency)}
+            </div>
+            {!even && <div className="text-xs text-stone-400">{b > 0 ? "bekommst du" : "schuldest du"}</div>}
+          </div>
+          <ChevronRight size={18} className="text-stone-300" />
+        </Card>
+      </MotionLink>
+    </Stagger>
+  );
+}
+
+function NewGroupSheet({ onClose }: { onClose: () => void }) {
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [emoji, setEmoji] = useState("🏡");
+  const [currency, setCurrency] = useState("EUR");
+  const [members, setMembers] = useState<string[]>([""]);
+  const create = useAction(
+    () =>
+      api<Group>("/api/groups", {
+        method: "POST",
+        json: { name: name.trim(), emoji, currency, members: members.filter((m) => m.trim()).map((m) => ({ name: m.trim() })) },
+      }),
+    [["groups"]],
+  );
+  const save = () =>
+    create.mutate(undefined, {
+      onSuccess: (g) => {
+        onClose();
+        navigate(`/g/${g.id}`);
+      },
+      onError: (e) => toast(e.message),
+    });
+
+  return (
+    <Sheet title="Neue Gruppe" onClose={onClose} onSave={save} saveDisabled={!name.trim()} saving={create.isPending}>
+      <div className="px-5 pt-3">
+        <div className="mx-auto flex size-20 items-center justify-center rounded-[26px] bg-white text-4xl shadow-sm">{emoji}</div>
+        <div className="no-scrollbar -mx-5 mt-4 flex gap-1.5 overflow-x-auto px-5 py-1">
+          {GROUP_EMOJIS.map((em) => (
+            <motion.button
+              key={em}
+              whileTap={{ scale: 0.8 }}
+              onClick={() => setEmoji(em)}
+              className={`flex size-11 shrink-0 items-center justify-center rounded-xl text-xl ${emoji === em ? "bg-brand-soft ring-2 ring-brand" : "bg-white"}`}
+            >
+              {em}
+            </motion.button>
+          ))}
+        </div>
+        <Field className="mt-4" value={name} onChange={setName} placeholder="Name, z. B. Alltag" autoFocus />
+
+        <Section title="Währung">
+          <div className="no-scrollbar -mx-5 flex gap-1.5 overflow-x-auto px-5 py-1">
+            {CURRENCIES.map((c) => (
+              <button
+                key={c}
+                onClick={() => setCurrency(c)}
+                className={`rounded-full px-3.5 py-1.5 text-sm font-semibold ${currency === c ? "bg-ink text-white" : "bg-white"}`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Weitere Personen">
+          <Card className="divide-y divide-stone-100 overflow-hidden">
+            {members.map((m, i) => (
+              <div key={i} className="flex items-center gap-2 pr-2">
+                <input
+                  value={m}
+                  placeholder={i === 0 ? "Name, z. B. Leonie" : "Name"}
+                  onChange={(e) => {
+                    const next = [...members];
+                    next[i] = e.target.value;
+                    if (i === members.length - 1 && e.target.value) next.push("");
+                    setMembers(next);
+                  }}
+                  className="flex-1 bg-transparent px-4 py-3 outline-none"
+                />
+                {m && (
+                  <button onClick={() => setMembers(members.filter((_, j) => j !== i))} className="p-1 text-stone-400" aria-label="Entfernen">
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </Card>
+          <p className="mt-2 px-2 text-[13px] text-stone-500">Du bist automatisch dabei. Personen brauchen kein Konto; per Einladungslink können sie sich später selbst verbinden.</p>
+        </Section>
+      </div>
+    </Sheet>
   );
 }

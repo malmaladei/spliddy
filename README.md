@@ -32,7 +32,12 @@ Ist Port 8000 belegt (etwa vom `api`-Container aus `docker compose up`), mit `AP
 
 ## Frontend (PWA)
 
-`apps/web` ist eine installierbare Web-App. Auf dem iPhone in Safari öffnen, „Teilen“ → „Zum Home-Bildschirm“, dann startet sie ohne Browserleiste wie eine App. Aktuell nur ein Klick-Prototyp mit Platzhalterdaten (`src/mock.ts`), ohne Verbindung zur API.
+`apps/web` ist eine installierbare Web-App. Auf dem iPhone in Safari öffnen, „Teilen“ → „Zum Home-Bildschirm“, dann startet sie ohne Browserleiste wie eine App, funktioniert offline und kann Mitteilungen schicken.
+
+- `src/api.ts`: Typen, `fetch`-Wrapper, Geldformatierung
+- `src/queries.ts`: TanStack Query. Der Cache liegt in IndexedDB; neue, geänderte und gelöschte Einträge werden offline als pausierte Mutationen gespeichert und beim nächsten Online-Sein gesendet (client-seitige IDs, doppelt senden ist harmlos)
+- `src/passkey.ts`: WebAuthn im Browser, `src/push.ts`: Web-Push, `public/push-sw.js`: Push im Service Worker
+- `src/screens/`: Login/Einladung, Gruppen, Gruppe (Ausgaben, Salden, Statistik), Eintrag, Gruppeneinstellungen, Einstellungen (Passkeys, MCP, Splid-Import)
 
 ```bash
 cd apps/web
