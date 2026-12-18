@@ -1,6 +1,10 @@
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal as D
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from tests.conftest import make_user
 
 
 def make_group(client, members=("Leonie",), **kw) -> dict:
@@ -38,7 +42,7 @@ def test_auth_required(app) -> None:
 
     c = TestClient(app)
     assert c.get("/api/groups").status_code == 401
-    assert c.get("/api/auth/status").json() == {"user": None, "setup": True}
+    assert c.get("/api/auth/status").json() == {"user": None, "setup": True, "open_signup": True}
 
 
 def test_group_and_equal_split(client) -> None:
@@ -272,7 +276,8 @@ def test_webauthn_options(app) -> None:
     assert login.json()["options"]["rpId"] == "spliddy.example.com"
 
 
-def test_registration_needs_invite_after_setup(client, app) -> None:
+def test_registration_needs_invite_after_setup(client, app, monkeypatch) -> None:
+    monkeypatch.setenv("OPEN_SIGNUP", "0")
     from fastapi.testclient import TestClient
 
     c = TestClient(app, base_url="https://s.example.com")
@@ -332,3 +337,72 @@ def test_cli_login_link(client, other_client, capsys):
     r = client.get(f"/api/auth/login-link/{token}")
     assert r.status_code == 200 and r.json()["name"] == "Philipp"
     assert cli.main(["users"]) == 0
+
+
+def test_guest_flow(app, db, monkeypatch):
+    from datetime import timedelta
+
+    from spliddy_api import auth
+    from spliddy_api.models import AuthSession, Group, User
+
+    with TestClient(app) as c:
+        assert c.get("/api/auth/status").json()["open_signup"] is True
+        r = c.post("/api/auth/guest", json={})
+        assert r.status_code == 200 and r.json()["user"]["guest"] is True
+        g = c.post("/api/groups", json={"name": "Meine Ausgaben"}).json()
+        me = g["members"][0]["id"]
+        e = c.post(f"/api/groups/{g['id']}/entries", json={"title": "Pizza", "amount": "20", "payers": [{"member_id": me}], "split": [{"member_id": me}]})
+        assert e.status_code == 200
+        # Umbenennen zieht die Person „Ich“ in der Gruppe mit
+        c.patch("/api/auth/me", json={"name": "Philipp"})
+        assert c.get(f"/api/groups/{g['id']}").json()["members"][0]["name"] == "Philipp"
+        g2 = c.post("/api/groups", json={"name": "Ich & Leonie"}).json()
+        c.patch("/api/auth/me", json={"name": "Ich"})
+        c.patch("/api/auth/me", json={"name": "Phil"})
+        assert c.get(f"/api/groups/{g2['id']}").json()["name"] == "Phil & Leonie"
+        c.patch("/api/auth/me", json={"name": "Philipp"})
+        # Nochmal /guest mit Sitzung: gleiches Konto
+        assert c.post("/api/auth/guest", json={}).json()["user"]["name"] == "Philipp"
+
+    # Ohne OPEN_SIGNUP nur mit Einladung
+    monkeypatch.setenv("OPEN_SIGNUP", "0")
+    with TestClient(app) as c2:
+        assert c2.post("/api/auth/guest", json={}).status_code == 403
+        assert c2.post("/api/auth/guest", json={"name": "Leonie", "invite": g["invite_code"]}).status_code == 200
+        joined = c2.post(f"/api/invites/{g['invite_code']}/join", json={})
+        assert joined.status_code == 200
+
+    # Gast mit bestehendem Konto zusammenführen
+    guest = db.scalar(select(User).where(User.name == "Philipp"))
+    target, _ = make_user(db, "Philipp echt")
+    auth.merge_guest(db, guest, target)
+    assert db.get(User, guest.id) is None
+    assert any(m.user_id == target.id for m in db.get(Group, uuid.UUID(g["id"])).members)
+
+    # Aufräumen: alter Gast ohne Aktivität, Gruppe nur für ihn
+    with TestClient(app) as c3:
+        monkeypatch.setenv("OPEN_SIGNUP", "1")
+        c3.post("/api/auth/guest", json={"name": "Alt"})
+        old_g = c3.post("/api/groups", json={"name": "Weg"}).json()
+    old = db.scalar(select(User).where(User.name == "Alt"))
+    past = auth.now() - timedelta(days=200)
+    old.created_at = past
+    for s in db.scalars(select(AuthSession).where(AuthSession.user_id == old.id)):
+        s.last_seen_at = past
+    db.commit()
+    assert auth.cleanup_guests(db) == 1
+    assert db.get(Group, uuid.UUID(old_g["id"])) is None
+    assert db.get(Group, uuid.UUID(g["id"])) is not None
+
+
+def test_guest_rate_limit(app, monkeypatch):
+    from spliddy_api import auth
+
+    monkeypatch.setattr(auth, "GUEST_LIMIT", 2)
+    auth._guest_hits.clear()
+    codes = []
+    for _ in range(3):
+        with TestClient(app) as c:
+            codes.append(c.post("/api/auth/guest", json={}).status_code)
+    auth._guest_hits.clear()
+    assert codes == [200, 200, 429]

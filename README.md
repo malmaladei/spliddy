@@ -64,7 +64,7 @@ Alle Routen liegen unter `/api/` (OpenAPI-Doku unter `/docs`). Die wichtigsten B
 | `push.py` | Web-Push-Mitteilungen bei neuen Einträgen |
 | `mcp_server.py` | MCP-Server für KI-Agents (Claude, ChatGPT, Cursor, eigene) unter `/mcp` |
 
-**Konten:** Das erste Konto kann sich frei registrieren, danach nur noch per Einladungslink einer Gruppe. Passkeys sind an die Domain gebunden (automatisch der aufgerufene Host, fest setzbar per `RP_ID`).
+**Konten:** Wer die App ohne Konto öffnet, trägt direkt eine erste Ausgabe ein. Dabei entsteht im Hintergrund ein Gast-Konto (nur Cookie), danach fragt die App, mit wem geteilt wird, und bietet den Einladungslink an. Später macht ein Passkey das Gast-Konto zum echten Konto. Meldet sich ein Gast mit einem bestehenden Passkey an, wandern seine Gruppen in dieses Konto. Gast-Konten, die 90 Tage nicht benutzt wurden, werden samt Gruppen, die sonst niemand sieht, gelöscht. Neue Gast-Konten sind auf 20 pro IP und Stunde begrenzt (`GUEST_LIMIT_PER_HOUR`). Mit `OPEN_SIGNUP=0` geht das nur noch per Einladungslink, und das erste Konto legt sich wie bisher per Passkey an. Passkeys sind an die Domain gebunden (automatisch der aufgerufene Host, fest setzbar per `RP_ID`).
 
 **Passkey verloren / Domain gewechselt:** Im Server-Container (z. B. Coolify → Terminal) `python -m spliddy_api.cli login-link <Name> --base-url https://<domain>` ausführen. Der ausgegebene Einmal-Link (60 Minuten gültig) legt einen neuen Passkey für diesen Nutzer an. `python -m spliddy_api.cli users` listet alle Nutzer.
 

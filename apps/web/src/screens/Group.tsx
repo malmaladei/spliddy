@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { api, dayLabel, effectFor, memberMap, money, monthLabel, num, signedMoney, today, uuid, type Entry, type Group as G } from "../api";
+import { SecureBanner } from "./Onboarding";
 import { Avatar, Card, CountUp, Empty, GlassIcon, NavBar, Page, Pills, Section, Spinner, Stagger, spring, toast } from "../components/ui";
 import {
   previewEntry,
@@ -127,6 +128,7 @@ function GroupBody({ g }: { g: G }) {
           </div>
         </div>
 
+        <SecureBanner className="mt-5" />
         <div className="mt-5 grid grid-cols-2 gap-3">
           <Stagger i={1}>
             <Card className="p-4">

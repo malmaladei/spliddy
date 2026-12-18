@@ -1,3 +1,4 @@
+import { SecureBanner } from "./Onboarding";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, Bot, Copy, Download, KeyRound, Link2, LogOut, Plus, Smartphone, Trash2, Upload, User } from "lucide-react";
 import { AnimatePresence } from "motion/react";
@@ -40,6 +41,7 @@ export default function Settings() {
       <NavBar back="/" title="Einstellungen" />
       <div className="relative space-y-6 px-5 pb-16">
         <h1 className="text-[34px] leading-tight font-bold tracking-tight">Einstellungen</h1>
+        <SecureBanner />
         <Stagger i={0}>
           <Card className="divide-y divide-stone-100 overflow-hidden">
             <ProfileRow />

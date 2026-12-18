@@ -50,6 +50,8 @@ class User(Timestamped, Base):
     name: Mapped[str] = mapped_column(String(80))
     # Zufällige ID für WebAuthn (user.id), damit keine internen IDs rausgehen.
     webauthn_id: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    # Gast: per Cookie angemeldet, noch ohne Passkey. Wird zum echten Konto, sobald ein Passkey dazukommt.
+    guest: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Profilfoto direkt in der DB (klein, vom Client auf 512 px verkleinert), kein S3 nötig.
     avatar: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
     avatar_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
