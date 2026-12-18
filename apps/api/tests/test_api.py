@@ -281,3 +281,14 @@ def test_registration_needs_invite_after_setup(client, app) -> None:
     g = make_group(client)
     r = c.post("/api/auth/register/options", json={"name": "Leonie", "invite": g["invite_code"]}, headers={"Origin": "https://s.example.com"})
     assert r.status_code == 200
+
+
+def test_claim_member(client, other_client) -> None:
+    g = make_group(client, members=("Leonie", "Kim"))
+    m = ids(g)
+    r = client.post(f"/api/groups/{g['id']}/members/{m['Kim']}/claim")
+    assert r.json()["me"] == m["Kim"]
+    members = {x["name"]: x["user_id"] for x in r.json()["members"]}
+    assert members["Philipp"] is None and members["Kim"] is not None
+    other_client.post(f"/api/invites/{g['invite_code']}/join", json={"member_id": m["Leonie"]})
+    assert client.post(f"/api/groups/{g['id']}/members/{m['Leonie']}/claim").status_code == 400

@@ -234,6 +234,27 @@ def patch_member(group_id: uuid.UUID, member_id: uuid.UUID, body: MemberPatch, u
     return member_json(m)
 
 
+@router.post("/groups/{group_id}/members/{member_id}/claim")
+def claim_member(group_id: uuid.UUID, member_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """„Das bin ich“: eine Person ohne Konto mit dem eigenen Konto verbinden (z. B. nach einem Import)."""
+    g = get_group_for(db, user, group_id)
+    m = next((m for m in g.members if m.id == member_id), None)
+    if not m:
+        raise HTTPException(404)
+    if m.user_id == user.id:
+        return group_json(g, user)
+    if m.user_id is not None:
+        raise HTTPException(400, "Diese Person ist schon mit einem anderen Konto verbunden")
+    current = my_member(g, user)
+    if current is not None:
+        current.user_id = None
+        db.flush()
+    m.user_id = user.id
+    db.commit()
+    db.refresh(g)
+    return group_json(g, user)
+
+
 @router.delete("/groups/{group_id}/members/{member_id}")
 def delete_member(group_id: uuid.UUID, member_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
     """Nur möglich, solange die Person in keinem Eintrag vorkommt. Sonst archivieren."""

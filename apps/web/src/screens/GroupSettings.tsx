@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Coins, Copy, FileDown, FileSpreadsheet, History, LogOut, Pencil, RefreshCw, Repeat, Share, Trash2, UserPlus } from "lucide-react";
+import { Archive, ArchiveRestore, Coins, Copy, FileDown, FileSpreadsheet, History, LogOut, Pencil, RefreshCw, Repeat, Share, Trash2, UserCheck, UserPlus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -210,6 +210,11 @@ function MemberSheet({ g, member, onClose }: { g: Group; member: Member | null; 
         </div>
         {member && (
           <div className="mt-8 space-y-2">
+            {!member.user_id && (
+              <Button variant="soft" className="w-full" onClick={() => run(() => api(`/api/groups/${g.id}/members/${member.id}/claim`, { method: "POST" }))}>
+                <UserCheck size={18} /> Das bin ich
+              </Button>
+            )}
             <Button variant="glass" className="w-full" onClick={() => run(() => api(`/api/groups/${g.id}/members/${member.id}`, { method: "PATCH", json: { archived: !member.archived } }))}>
               {member.archived ? <><ArchiveRestore size={18} /> Wieder aktivieren</> : <><Archive size={18} /> Archivieren</>}
             </Button>
