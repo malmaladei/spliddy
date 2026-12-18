@@ -7,7 +7,9 @@ Selbst gehosteter Ersatz für die iOS-App „Splid“: gemeinsame Ausgaben erfas
 ```
 apps/
   api/        FastAPI-Backend (Python 3.13, uv, SQLAlchemy, Alembic)
-compose.yaml  Stack für lokal und Coolify (api + Postgres 18)
+  web/        PWA-Frontend (React, Vite, Tailwind), wird von der API mit ausgeliefert
+Dockerfile    Gesamt-Image: baut apps/web und packt es zur API
+compose.yaml  Stack für lokal (app + Postgres 18)
 ```
 
 ## Lokal starten
@@ -17,6 +19,19 @@ cp .env.example .env
 docker compose up --build
 curl localhost:8000/health/db
 ```
+
+## Frontend (PWA)
+
+`apps/web` ist eine installierbare Web-App. Auf dem iPhone in Safari öffnen, „Teilen“ → „Zum Home-Bildschirm“, dann startet sie ohne Browserleiste wie eine App. Aktuell nur ein Klick-Prototyp mit Platzhalterdaten (`src/mock.ts`), ohne Verbindung zur API.
+
+```bash
+cd apps/web
+npm install
+npm run dev      # http://localhost:5173, /api und /health gehen an localhost:8000
+npm run build    # nach dist/
+```
+
+Im Docker-Image landet `dist/` unter `/app/web`, FastAPI liefert es aus (siehe Ende von `main.py`). Unbekannte Pfade bekommen `index.html`, damit das Client-Routing funktioniert. API-Routen kommen künftig unter `/api/`.
 
 ## Datenbank und Migrationen (Alembic)
 
@@ -38,7 +53,7 @@ Coolify-Projekt `spliddy`, Environment `production`:
 
 | Ressource | Typ | Einstellungen |
 |---|---|---|
-| `spliddy-web-prod` | Application aus diesem GitHub-Repo | Branch `main`, Build Pack **Dockerfile**, Base Directory `/apps/api`, Port `8000`, Health Check `/health` |
+| `spliddy-web-prod` | Application aus diesem GitHub-Repo | Branch `main`, Build Pack **Dockerfile**, Base Directory `/`, Dockerfile `/Dockerfile`, Port `8000`, Health Check `/health` |
 | `spliddy-db-prod` | PostgreSQL 18 | Image `postgres:18`, nicht öffentlich erreichbar |
 
 In `spliddy-web-prod` die Umgebungsvariable `DATABASE_URL` auf die **interne** Postgres-URL von `spliddy-db-prod` setzen. Auto-Deploy ist an: ein Push auf `main` baut und deployt neu, Migrationen laufen beim Start.
