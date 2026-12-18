@@ -51,7 +51,7 @@ export default function Settings() {
         </Stagger>
         <Stagger i={1}>
           <Card className="divide-y divide-stone-100 overflow-hidden">
-            <Row icon={<Bot size={18} />} tint="#f59e0b" label="MCP-Zugang für Claude" onClick={() => navigate("/einstellungen/mcp")} />
+            <Row icon={<Bot size={18} />} tint="#f59e0b" label="MCP-Zugang für KI-Agents" onClick={() => navigate("/einstellungen/mcp")} />
             <Row icon={<Download size={18} />} tint="#64748b" label="Splid-Daten importieren" onClick={() => navigate("/einstellungen/import")} />
           </Card>
         </Stagger>
@@ -194,7 +194,7 @@ type Token = { id: string; name: string; created_at: string; last_used_at: strin
 
 export function McpScreen() {
   const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => api<Token[]>("/api/auth/tokens") });
-  const [name, setName] = useState("Claude");
+  const [name, setName] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
   const url = `${location.origin}/mcp`;
   const reload = () => queryClient.invalidateQueries({ queryKey: ["tokens"] });
@@ -204,15 +204,15 @@ export function McpScreen() {
   };
   return (
     <Page back="/einstellungen">
-      <NavBar back="/einstellungen" title="MCP" />
+      <NavBar back="/einstellungen" title="KI-Agents" />
       <div className="relative px-5 pb-20">
-        <h1 className="text-[34px] leading-tight font-bold tracking-tight">MCP für Claude</h1>
+        <h1 className="text-[34px] leading-tight font-bold tracking-tight">MCP für KI-Agents</h1>
         <p className="mt-2 text-[15px] text-stone-600">
-          Damit kann Claude Ausgaben eintragen und Fragen beantworten wie „Was haben wir im Dezember für Essen ausgegeben?“ oder „Wer schuldet wem wie viel?“.
+          Über MCP (Model Context Protocol) können KI-Agents wie Claude, ChatGPT, Cursor oder eigene Agents Ausgaben eintragen und Fragen beantworten wie „Was haben wir im Dezember für Essen ausgegeben?“ oder „Wer schuldet wem wie viel?“. Am besten ein Token pro Agent anlegen, dann lässt es sich einzeln widerrufen.
         </p>
         <Section title="Neues Token">
           <div className="flex gap-2">
-            <Field value={name} onChange={setName} placeholder="Name, z. B. Claude" />
+            <Field value={name} onChange={setName} placeholder="Name des Agents, z. B. Claude Desktop" />
             <Button
               disabled={!name.trim()}
               onClick={async () => {
@@ -229,18 +229,22 @@ export function McpScreen() {
           <Card className="mt-3 space-y-3 p-4">
             <div className="text-sm font-semibold text-minus">Nur jetzt sichtbar, gleich kopieren.</div>
             <div>
-              <div className="text-[13px] text-stone-500">Connector-URL (für Claude.ai: Einstellungen → Connectors → Eigenen hinzufügen)</div>
+              <div className="text-[13px] text-stone-500">MCP-Server-URL mit Token, für Clients ohne eigene Header (z. B. Connectors in Claude.ai oder ChatGPT)</div>
               <div className="mt-1 font-mono text-[12px] break-all">{`${url}/${fresh}`}</div>
               <Button variant="soft" className="mt-2 w-full" onClick={() => copy(`${url}/${fresh}`)}>
                 <Copy size={16} /> URL mit Token kopieren
               </Button>
             </div>
             <div>
-              <div className="text-[13px] text-stone-500">Oder für Claude Code (Header statt URL):</div>
-              <div className="mt-1 rounded-lg bg-stone-100 p-2 font-mono text-[11px] break-all">{`claude mcp add --transport http spliddy ${url} --header "Authorization: Bearer ${fresh}"`}</div>
-              <Button variant="soft" className="mt-2 w-full" onClick={() => copy(`claude mcp add --transport http spliddy ${url} --header "Authorization: Bearer ${fresh}"`)}>
-                <Copy size={16} /> Befehl kopieren
+              <div className="text-[13px] text-stone-500">Oder mit Header (Streamable HTTP), etwa in Cursor, Claude Code oder eigenen Agents:</div>
+              <div className="mt-1 rounded-lg bg-stone-100 p-2 font-mono text-[11px] break-all whitespace-pre-wrap">{`URL: ${url}\nAuthorization: Bearer ${fresh}`}</div>
+              <Button variant="soft" className="mt-2 w-full" onClick={() => copy(fresh)}>
+                <Copy size={16} /> Nur Token kopieren
               </Button>
+              <div className="mt-2 text-[12px] text-stone-500">
+                Beispiel mcp.json:{" "}
+                <span className="font-mono break-all">{`{"mcpServers": {"spliddy": {"url": "${url}", "headers": {"Authorization": "Bearer ${fresh}"}}}}`}</span>
+              </div>
             </div>
           </Card>
         )}

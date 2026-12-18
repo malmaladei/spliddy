@@ -1,4 +1,4 @@
-"""MCP-Server: Claude kann Ausgaben erfassen und Fragen zu euren Ausgaben beantworten.
+"""MCP-Server: KI-Agents (Claude, ChatGPT, Cursor, eigene Agents) können Ausgaben erfassen und Fragen zu euren Ausgaben beantworten.
 
 Erreichbar unter `/mcp` (Streamable HTTP). Anmeldung mit einem persönlichen Token aus den
 Einstellungen, entweder als `Authorization: Bearer <token>` oder im Pfad: `/mcp/<token>`

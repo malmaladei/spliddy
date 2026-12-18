@@ -62,7 +62,7 @@ Alle Routen liegen unter `/api/` (OpenAPI-Doku unter `/docs`). Die wichtigsten B
 | `recurring.py` | Wiederkehrende Einträge (wöchentlich, monatlich, jährlich) |
 | `splid_import.py` | Import der PDF-„Zusammenfassung“ aus Splid |
 | `push.py` | Web-Push-Mitteilungen bei neuen Einträgen |
-| `mcp_server.py` | MCP-Server für Claude unter `/mcp` |
+| `mcp_server.py` | MCP-Server für KI-Agents (Claude, ChatGPT, Cursor, eigene) unter `/mcp` |
 
 **Konten:** Das erste Konto kann sich frei registrieren, danach nur noch per Einladungslink einer Gruppe. Passkeys sind an die Domain gebunden (automatisch der aufgerufene Host, fest setzbar per `RP_ID`).
 
