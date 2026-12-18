@@ -1,0 +1,50 @@
+"""Datenbank-Setup: Engine, Session und deklarative Basis für alle Modelle."""
+
+import os
+from collections.abc import Iterator
+
+from sqlalchemy import MetaData, create_engine
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+# Einheitliche Namen für Constraints, damit Alembic-Autogenerate stabile Migrationen erzeugt.
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+def database_url() -> str:
+    """DATABASE_URL lesen und auf den psycopg-3-Treiber von SQLAlchemy umstellen."""
+    url = os.environ["DATABASE_URL"]
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url.removeprefix(prefix)
+    return url
+
+
+_engine: Engine | None = None
+_session_factory: sessionmaker[Session] | None = None
+
+
+def get_engine() -> Engine:
+    global _engine, _session_factory
+    if _engine is None:
+        _engine = create_engine(database_url(), pool_pre_ping=True)
+        _session_factory = sessionmaker(_engine, expire_on_commit=False)
+    return _engine
+
+
+def get_session() -> Iterator[Session]:
+    """FastAPI-Dependency: eine Session pro Request."""
+    get_engine()
+    assert _session_factory is not None
+    with _session_factory() as session:
+        yield session
