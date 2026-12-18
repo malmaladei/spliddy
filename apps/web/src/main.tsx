@@ -6,6 +6,7 @@ import { BrowserRouter } from "react-router";
 import { registerSW } from "virtual:pwa-register";
 import App from "./App";
 import "./index.css";
+import "./install";
 import { persister, queryClient } from "./queries";
 
 registerSW({ immediate: true });
