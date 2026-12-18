@@ -12,21 +12,60 @@
 }
 
 html, body, #root { height: 100%; }
-body {
+html, body {
   background: var(--color-paper);
   color: var(--color-ink);
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
+input, textarea { -webkit-user-select: text; user-select: text; }
 
 .pt-safe { padding-top: max(env(safe-area-inset-top), 12px); }
 .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 12px); }
 .tabular { font-variant-numeric: tabular-nums; }
 
-@keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
-@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes toast { 0% { opacity: 0; transform: translate(-50%, 8px); } 12%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
-.animate-sheet { animation: sheet-up .32s cubic-bezier(.2,.9,.3,1); }
-.animate-fade { animation: fade-in .2s ease-out; }
-.animate-toast { animation: toast 2.2s ease-out forwards; }
+/* --- Glas, angelehnt an iOS: Unschärfe + Sättigung, Lichtkante oben, weicher Schatten --- */
+@utility glass {
+  background: rgb(255 255 255 / 0.55);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.8),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.5),
+    0 8px 32px rgb(0 0 0 / 0.08);
+}
+@utility glass-tint {
+  background: linear-gradient(180deg, rgb(20 150 138 / 0.82), rgb(15 118 110 / 0.88));
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    inset 0 -1px 0 rgb(0 0 0 / 0.1),
+    0 10px 30px rgb(15 118 110 / 0.35);
+}
+@utility glass-bar {
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* Weiche Farbflecken hinter dem Inhalt, damit das Glas etwas zum Brechen hat. */
+.aurora::before {
+  content: "";
+  position: absolute;
+  inset: -120px -80px auto;
+  height: 420px;
+  background:
+    radial-gradient(40% 50% at 20% 40%, var(--a1, #99f6e4) 0%, transparent 70%),
+    radial-gradient(35% 45% at 80% 30%, var(--a2, #fde68a) 0%, transparent 70%),
+    radial-gradient(30% 40% at 55% 70%, var(--a3, #c7d2fe) 0%, transparent 70%);
+  filter: blur(30px);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
