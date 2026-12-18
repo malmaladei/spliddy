@@ -60,7 +60,8 @@ export default function Groups() {
         {list.length > 0 && (
           <Stagger i={0}>
             <div className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-teal-600 via-brand to-teal-900 p-5 text-white shadow-xl shadow-brand/25">
-              <div className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-white/15 blur-2xl" />
+              {/* Lichtfleck als Verlauf statt blur(): Safari malt beim Hochzählen der Zahl sonst ein Rechteck hinein. */}
+              <div className="pointer-events-none absolute -top-20 -right-16 size-64 rounded-full" style={{ background: "radial-gradient(closest-side, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0))" }} />
               <div className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-white/20 ring-inset" />
               <div className="text-sm/5 opacity-80">Hallo {auth.data?.user?.name}, über alle Gruppen</div>
               <div className="tabular mt-1 text-3xl font-bold">
