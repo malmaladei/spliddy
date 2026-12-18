@@ -114,8 +114,14 @@ async def scheduler() -> None:
 
 
 def _run_all() -> None:
+    from spliddy_api.auth import cleanup_guests
+
     with session_factory()() as db:
         run_due(db)
+    with session_factory()() as db:
+        n = cleanup_guests(db)
+        if n:
+            log.info("%s alte Gast-Konten gelöscht", n)
 
 
 @router.get("/groups/{group_id}/recurring")

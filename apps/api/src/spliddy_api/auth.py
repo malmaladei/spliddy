@@ -3,14 +3,22 @@
 Wer sich registrieren darf:
 - das allererste Konto (Einrichtung),
 - wer einen Einladungscode einer Gruppe hat (`invite`),
-- wer per Login-Link von einem bestehenden Konto kommt (neues Gerät).
+- wer per Login-Link von einem bestehenden Konto kommt (neues Gerät),
+- bei OPEN_SIGNUP (Standard: an) jeder, auch erst einmal als Gast ohne Passkey.
+
+Gäste bekommen sofort ein Konto mit Sitzungs-Cookie, damit sie ohne Hürde eine
+erste Ausgabe eintragen können. Legen sie später einen Passkey an, wird das
+Gast-Konto einfach zum echten Konto. Melden sie sich stattdessen mit einem
+bestehenden Passkey an, wandern ihre Gruppen in dieses Konto.
 """
 
 import hashlib
 import json
 import os
 import secrets
+import time
 import uuid
+from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -35,7 +43,9 @@ from spliddy_api.models import (
     AuthSession,
     Credential,
     Group,
+    GroupAccess,
     LoginLink,
+    Member,
     User,
 )
 
@@ -52,7 +62,11 @@ def avatar_url(user: "User | None") -> str | None:
 
 
 def user_json(user: "User") -> dict:
-    return {"id": str(user.id), "name": user.name, "avatar": avatar_url(user)}
+    return {"id": str(user.id), "name": user.name, "avatar": avatar_url(user), "guest": user.guest}
+
+
+def open_signup() -> bool:
+    return os.environ.get("OPEN_SIGNUP", "1").lower() not in ("0", "false", "no", "off")
 
 
 def now() -> datetime:
@@ -172,7 +186,86 @@ def status(db: DB, user: Annotated[User | None, Depends(optional_user)]) -> dict
     return {
         "user": user_json(user) if user else None,
         "setup": _user_count(db) == 0,
+        "open_signup": open_signup(),
     }
+
+
+# --- Gäste ----------------------------------------------------------------------
+
+GUEST_LIMIT = int(os.environ.get("GUEST_LIMIT_PER_HOUR", "20"))
+_guest_hits: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _rate_limit(request: Request) -> None:
+    """Einfacher Schutz pro IP gegen massenhaft angelegte Gast-Konten (im Speicher, pro Prozess)."""
+    ip = request.client.host if request.client else "?"
+    hits, t = _guest_hits[ip], time.monotonic()
+    while hits and t - hits[0] > 3600:
+        hits.popleft()
+    if len(hits) >= GUEST_LIMIT:
+        raise HTTPException(429, "Zu viele neue Konten von hier, bitte später nochmal versuchen")
+    hits.append(t)
+
+
+class GuestIn(BaseModel):
+    name: str = Field(default="Ich", min_length=1, max_length=80)
+    invite: str | None = None
+
+
+@router.post("/guest")
+def create_guest(body: GuestIn, request: Request, response: Response, db: DB, user: Annotated[User | None, Depends(optional_user)]) -> dict:
+    """Ohne Passkey loslegen: Gast-Konto mit Sitzung anlegen."""
+    if user is not None:
+        return {"user": user_json(user)}
+    invited = bool(body.invite) and db.scalar(select(Group).where(Group.invite_code == body.invite, Group.deleted_at.is_(None))) is not None
+    if not open_signup() and not invited:
+        raise HTTPException(403, "Neue Konten nur per Einladungslink")
+    _rate_limit(request)
+    user = User(name=body.name.strip(), webauthn_id=secrets.token_bytes(32), guest=True)
+    db.add(user)
+    db.flush()
+    start_session(db, user, request, response)
+    return {"user": user_json(user)}
+
+
+def merge_guest(db: Session, guest: User, target: User) -> None:
+    """Gruppen eines Gasts in ein bestehendes Konto übernehmen und den Gast löschen."""
+    if guest.id == target.id or not guest.guest:
+        return
+    for access in db.scalars(select(GroupAccess).where(GroupAccess.user_id == guest.id)).all():
+        if db.get(GroupAccess, (access.group_id, target.id)) is None:
+            db.add(GroupAccess(group_id=access.group_id, user_id=target.id, notify=access.notify, period=access.period))
+    for m in db.scalars(select(Member).where(Member.user_id == guest.id)).all():
+        taken = db.scalar(select(Member).where(Member.group_id == m.group_id, Member.user_id == target.id))
+        m.user_id = None if taken else target.id
+        if not taken and m.name == guest.name:
+            m.name = target.name
+    db.flush()
+    db.execute(delete(User).where(User.id == guest.id))
+    db.commit()
+    db.expire_all()
+
+
+def cleanup_guests(db: Session, days: int = 90) -> int:
+    """Gast-Konten ohne Passkey löschen, die lange nicht benutzt wurden, samt Gruppen, die sonst niemand sieht."""
+    cutoff = now() - timedelta(days=days)
+    last_seen = (
+        select(func.max(AuthSession.last_seen_at)).where(AuthSession.user_id == User.id).correlate(User).scalar_subquery()
+    )
+    stale = db.scalars(
+        select(User).where(User.guest.is_(True), User.created_at < cutoff, func.coalesce(last_seen, User.created_at) < cutoff)
+    ).all()
+    for u in stale:
+        for access in db.scalars(select(GroupAccess).where(GroupAccess.user_id == u.id)).all():
+            others = db.scalar(
+                select(func.count()).select_from(GroupAccess).where(GroupAccess.group_id == access.group_id, GroupAccess.user_id != u.id)
+            )
+            if not others:
+                db.execute(delete(Group).where(Group.id == access.group_id))
+        db.execute(delete(User).where(User.id == u.id))
+    db.commit()
+    db.expire_all()
+    return len(stale)
 
 
 @router.post("/register/options")
@@ -199,7 +292,7 @@ def register_options(body: RegisterOptionsIn, request: Request, db: DB, user: An
         name = body.name.strip()
         if not name:
             raise HTTPException(400, "Bitte einen Namen angeben")
-        if _user_count(db) > 0:
+        if _user_count(db) > 0 and not open_signup():
             if not body.invite or not db.scalar(select(Group).where(Group.invite_code == body.invite, Group.deleted_at.is_(None))):
                 raise HTTPException(403, "Neue Konten nur per Einladungslink")
         target_name, webauthn_id = name, secrets.token_bytes(32)
@@ -253,6 +346,7 @@ def register_verify(body: VerifyIn, request: Request, response: Response, db: DB
 
             grant_access_by_invite(db, user, data["invite"])
 
+    user.guest = False
     transports = (body.credential.get("response") or {}).get("transports")
     db.add(
         Credential(
@@ -311,6 +405,9 @@ def login_verify(body: VerifyIn, request: Request, response: Response, db: DB) -
     cred.sign_count = verified.new_sign_count
     cred.last_used_at = now()
     db.commit()
+    current = optional_user(request, db)
+    if current is not None and current.guest:
+        merge_guest(db, current, cred.user)
     start_session(db, cred.user, request, response)
     return {"user": user_json(cred.user)}
 
@@ -334,7 +431,14 @@ class NameIn(BaseModel):
 
 @router.patch("/me")
 def rename(body: NameIn, user: CurrentUser, db: DB) -> dict:
-    user.name = body.name.strip()
+    old, user.name = user.name, body.name.strip()
+    # Personen in Gruppen, die noch den alten Kontonamen tragen (etwa „Ich“ beim Gast), mit umbenennen.
+    for m in db.scalars(select(Member).where(Member.user_id == user.id, Member.name == old)).all():
+        m.name = user.name
+    # Gruppennamen aus dem Onboarding („Ich & Leonie“) mitziehen.
+    prefix = f"{old} & "
+    for g in db.scalars(select(Group).join(GroupAccess).where(GroupAccess.user_id == user.id, Group.name.startswith(prefix))).all():
+        g.name = user.name + " & " + g.name.removeprefix(prefix)
     db.commit()
     return user_json(user)
 

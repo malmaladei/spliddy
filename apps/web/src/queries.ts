@@ -141,7 +141,7 @@ export function previewEntry(g: Group, body: EntryIn, id: string): Entry {
 export const useAuth = () =>
   useQuery({
     queryKey: ["auth"],
-    queryFn: () => api<{ user: User | null; setup: boolean }>("/api/auth/status"),
+    queryFn: () => api<{ user: User | null; setup: boolean; open_signup?: boolean }>("/api/auth/status"),
     staleTime: 60_000,
   });
 

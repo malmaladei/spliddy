@@ -94,7 +94,7 @@ export type Activity = {
   currency: string;
   kind: Kind;
 };
-export type User = { id: string; name: string; avatar?: string | null };
+export type User = { id: string; name: string; avatar?: string | null; guest?: boolean };
 
 export class ApiError extends Error {
   constructor(

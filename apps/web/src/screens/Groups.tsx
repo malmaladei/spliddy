@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, money, num, signedMoney, type Group } from "../api";
+import { SecureBanner } from "./Onboarding";
 import { Card, CountUp, Empty, Field, GlassIcon, NavBar, Page, Section, Sheet, Spinner, Stagger, spring, toast } from "../components/ui";
 import { useAction, useAuth, useGroups, usePendingCount } from "../queries";
 
@@ -53,6 +54,7 @@ export default function Groups() {
           )}
         </div>
 
+        <SecureBanner className="mt-4" />
         {list.length > 0 && (
           <Stagger i={0}>
             <div className="relative mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-teal-600 via-brand to-teal-900 p-5 text-white shadow-xl shadow-brand/25">

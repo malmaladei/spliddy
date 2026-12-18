@@ -103,7 +103,8 @@ export function JoinScreen() {
     setBusy(true);
     try {
       if (!user) {
-        await registerPasskey({ name: finalName, invite: code });
+        // Ohne Konto sofort als Gast beitreten. Den Passkey bietet die App später an.
+        await api("/api/auth/guest", { method: "POST", json: { name: finalName, invite: code } });
       }
       const g = await api<Group>(`/api/invites/${code}/join`, { method: "POST", json: { member_id: pick } });
       await qc.resetQueries();
@@ -142,7 +143,7 @@ export function JoinScreen() {
         {pick === null && !user && <Field className="mt-3" value={name} onChange={setName} placeholder="Dein Name" />}
 
         <Button className="mt-6 w-full" loading={busy} disabled={!user && !finalName} onClick={join}>
-          {user ? `Als ${chosen?.name ?? user.name} beitreten` : (<><KeyRound size={18} /> Mit Passkey beitreten</>)}
+          {user ? `Als ${chosen?.name ?? user.name} beitreten` : `Als ${finalName || "…"} beitreten`}
         </Button>
         {!user && (
           <p className="mt-3 px-2 text-center text-[13px] text-stone-500">

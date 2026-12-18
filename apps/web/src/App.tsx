@@ -8,6 +8,7 @@ import EntryDetail from "./screens/EntryDetail";
 import Group from "./screens/Group";
 import GroupSettings, { ActivityScreen, RecurringScreen, TrashScreen } from "./screens/GroupSettings";
 import Groups from "./screens/Groups";
+import { QuickStart, StartShare } from "./screens/Onboarding";
 import Settings, { DevicesScreen, ImportScreen, McpScreen } from "./screens/Settings";
 
 /** Sheets (…/neu, …/bearbeiten) sind keine eigenen Seiten, sondern liegen über der Seite darunter. */
@@ -28,7 +29,7 @@ export default function App() {
 
   const open = location.pathname.startsWith("/join/") || location.pathname.startsWith("/login/");
   if (!open && !auth.data) return auth.isError ? <Welcome /> : <Spinner className="pt-40" />;
-  if (!open && !auth.data?.user) return <><Welcome /><Toaster /></>;
+  if (!open && !auth.data?.user) return <>{auth.data?.open_signup ? <QuickStart /> : <Welcome />}<Toaster /></>;
 
   return (
     <>
@@ -48,6 +49,7 @@ export default function App() {
             <Route path="/einstellungen/import" element={<ImportScreen />} />
             <Route path="/einstellungen/mcp" element={<McpScreen />} />
             <Route path="/einstellungen/geraete" element={<DevicesScreen />} />
+            <Route path="/start/:id/:eid" element={<StartShare />} />
             <Route path="/join/:code" element={<JoinScreen />} />
             <Route path="/login/:token" element={<LoginLinkScreen />} />
             <Route path="*" element={<Groups />} />
