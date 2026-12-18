@@ -51,8 +51,9 @@ export default function GroupSettings() {
         <Section>
           <Card className="divide-y divide-stone-100 overflow-hidden">
             <Row icon={<span className="text-lg">{g.emoji}</span>} tint={g.color} label={g.name} hint="Ändern" onClick={() => setEditName(true)} />
-            <div className="px-4 py-3">
-              <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4">
+            <div className="py-2">
+              {/* Innenabstand, damit der Auswahlring (ring-offset) nicht abgeschnitten wird */}
+              <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-1.5">
                 {TINTS.map((t) => (
                   <button key={t} aria-label={`Farbe ${t}`} onClick={() => patch.mutate({ color: t })} className={`size-8 shrink-0 rounded-full ${g.color === t ? "ring-2 ring-brand ring-offset-2" : ""}`} style={{ background: t }} />
                 ))}
