@@ -314,6 +314,102 @@ def member_login_link(group_id: uuid.UUID, member_id: uuid.UUID, request: Reques
     return new_login_link(db, target, minutes=24 * 60)
 
 
+class MergeIn(BaseModel):
+    into: uuid.UUID
+
+
+def _merge_template(t: dict, src: str, dst: str) -> dict:
+    """Personen-IDs in einer Vorlage für wiederkehrende Einträge ersetzen und doppelte zusammenfassen."""
+    t = dict(t)
+    for key, field in (("payers", "amount"), ("split", "weight")):
+        out: dict[str, dict] = {}
+        for item in t.get(key) or []:
+            item = dict(item)
+            if item.get("member_id") == src:
+                item["member_id"] = dst
+            prev = out.get(item["member_id"])
+            if prev is None:
+                out[item["member_id"]] = item
+            elif prev.get(field) is not None and item.get(field) is not None:
+                prev[field] = str(Decimal(str(prev[field])) + Decimal(str(item[field])))
+        t[key] = list(out.values())
+    return t
+
+
+@router.post("/groups/{group_id}/members/{member_id}/merge")
+def merge_member(group_id: uuid.UUID, member_id: uuid.UUID, body: MergeIn, user: CurrentUser, db: DB) -> dict:
+    """Zwei Personen einer Gruppe zu einer zusammenführen, etwa wenn jemand doppelt beigetreten ist.
+
+    Alle Anteile wandern zur Zielperson; kommen beide im selben Eintrag vor, werden die Beträge
+    addiert (der Eintrag wird dann als Aufteilung nach Beträgen gespeichert, damit nichts kippt).
+    Sind beide mit verschiedenen Konten verbunden, bleibt das zuletzt aktive Konto verbunden;
+    das andere verliert den Zugriff auf diese Gruppe. Konten selbst werden nicht zusammengelegt.
+    """
+    from sqlalchemy import func
+
+    from spliddy_api.models import AuthSession, Entry, EntryPart, Recurring
+
+    g = get_group_for(db, user, group_id)
+    src = next((m for m in g.members if m.id == member_id), None)
+    dst = next((m for m in g.members if m.id == body.into), None)
+    if src is None or dst is None:
+        raise HTTPException(404, "Person nicht gefunden")
+    if src.id == dst.id:
+        raise HTTPException(400, "Bitte eine andere Person wählen")
+
+    # Anteile verschieben
+    for part in db.scalars(select(EntryPart).where(EntryPart.member_id == src.id)).all():
+        other = db.get(EntryPart, (part.entry_id, dst.id))
+        if other is None:
+            part.member_id = dst.id
+            continue
+        other.paid += part.paid
+        other.owed += part.owed
+        db.delete(part)
+        db.flush()
+        e = db.get(Entry, part.entry_id)
+        if e is not None and e.kind != "transfer":
+            e.split_mode = "amounts"
+            for p in db.scalars(select(EntryPart).where(EntryPart.entry_id == e.id)).all():
+                p.weight = p.owed if p.owed else None
+    db.flush()
+
+    for r in db.scalars(select(Recurring).where(Recurring.group_id == g.id)).all():
+        r.template = _merge_template(r.template, str(src.id), str(dst.id))
+
+    # Konto-Verknüpfung
+    dropped_user = None
+    if src.user_id and dst.user_id and src.user_id != dst.user_id:
+        def last_seen(uid: uuid.UUID):
+            return db.scalar(select(func.max(AuthSession.last_seen_at)).where(AuthSession.user_id == uid))
+
+        a, b = last_seen(src.user_id), last_seen(dst.user_id)
+        keep_src = a is not None and (b is None or a > b)
+        dropped_user = dst.user_id if keep_src else src.user_id
+        if keep_src:
+            uid = src.user_id
+            src.user_id = None
+            dst.user_id = None
+            db.flush()
+            dst.user_id = uid
+        if dropped_user != user.id:
+            access = db.get(GroupAccess, (g.id, dropped_user))
+            if access is not None:
+                db.delete(access)
+    elif src.user_id and not dst.user_id:
+        uid, src.user_id = src.user_id, None
+        db.flush()
+        dst.user_id = uid
+    if not src.archived:
+        dst.archived = False
+    src.user_id = None
+    db.flush()
+    db.delete(src)
+    db.commit()
+    db.refresh(g)
+    return group_json(g, user)
+
+
 @router.delete("/groups/{group_id}/members/{member_id}")
 def delete_member(group_id: uuid.UUID, member_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
     """Nur möglich, solange die Person in keinem Eintrag vorkommt. Sonst archivieren."""

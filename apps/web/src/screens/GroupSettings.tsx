@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Coins, Copy, FileDown, KeyRound, FileSpreadsheet, History, LogOut, Pencil, RefreshCw, Repeat, Share, Trash2, UserCheck, UserPlus } from "lucide-react";
+import { Archive, ArchiveRestore, Coins, Copy, FileDown, KeyRound, Merge, FileSpreadsheet, History, LogOut, Pencil, RefreshCw, Repeat, Share, Trash2, UserCheck, UserPlus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -229,6 +229,7 @@ function LoginLinkButton({ g, member }: { g: Group; member: Member }) {
 
 function MemberSheet({ g, member, onClose }: { g: Group; member: Member | null; onClose: () => void }) {
   const myId = useAuth().data?.user?.id;
+  const [merging, setMerging] = useState(false);
   const [name, setName] = useState(member?.name ?? "");
   const [color, setColor] = useState(member?.color ?? COLORS[g.members.length % COLORS.length]);
   const [busy, setBusy] = useState(false);
@@ -270,6 +271,30 @@ function MemberSheet({ g, member, onClose }: { g: Group; member: Member | null; 
               </Button>
             )}
             {member.user_id && member.user_id !== myId && <LoginLinkButton g={g} member={member} />}
+            {g.members.length > 1 && (
+              <Button variant="glass" className="w-full" onClick={() => setMerging(!merging)}>
+                <Merge size={18} /> Zusammenführen mit …
+              </Button>
+            )}
+            {merging && (
+              <Card className="divide-y divide-stone-100 overflow-hidden">
+                {g.members.filter((x) => x.id !== member.id).map((x) => (
+                  <button
+                    key={x.id}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left"
+                    onClick={() =>
+                      confirm(`${member.name} in ${x.name} zusammenführen? Alle Ausgaben von ${member.name} gehören danach ${x.name}.`) &&
+                      run(() => api(`/api/groups/${g.id}/members/${member.id}/merge`, { method: "POST", json: { into: x.id } }))
+                    }
+                  >
+                    <Avatar p={x} size={30} />
+                    <span className="flex-1 font-medium">{x.name}</span>
+                    <span className="text-[13px] text-stone-400">{x.user_id ? "mit Konto" : "ohne Konto"}</span>
+                  </button>
+                ))}
+                <p className="px-4 py-3 text-[13px] text-stone-500">Doppelt drin? Egal in welche Richtung: Ausgaben und Salden werden addiert, verbunden bleibt das zuletzt benutzte Konto.</p>
+              </Card>
+            )}
             <Button variant="glass" className="w-full" onClick={() => run(() => api(`/api/groups/${g.id}/members/${member.id}`, { method: "PATCH", json: { archived: !member.archived } }))}>
               {member.archived ? <><ArchiveRestore size={18} /> Wieder aktivieren</> : <><Archive size={18} /> Archivieren</>}
             </Button>

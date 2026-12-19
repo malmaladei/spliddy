@@ -431,3 +431,43 @@ def test_member_login_link(client, other_client, db) -> None:
     # fremde Gruppe: kein Zugriff
     g2 = make_group(other_client, members=())
     assert client.post(f"/api/groups/{g2['id']}/members/{g2['members'][0]['id']}/login-link").status_code in (403, 404)
+
+
+def test_merge_member(client, other_client, db) -> None:
+    from datetime import timedelta
+
+    from spliddy_api.auth import now
+    from spliddy_api.models import AuthSession, User
+
+    g = make_group(client, members=("Leonie",))
+    m = ids(g)
+    # Leonie tritt zweimal bei: einmal als „Leonie“, einmal als neue Person (zweites Konto)
+    other_client.post(f"/api/invites/{g['invite_code']}/join", json={"member_id": m["Leonie"]})
+    second, token = make_user(db, "Leonie")
+    with TestClient(client.app) as c3:
+        c3.cookies.set("spliddy_session", token)
+        g3 = c3.post(f"/api/invites/{g['invite_code']}/join", json={}).json()
+    dup = next(x["id"] for x in g3["members"] if x["name"] == "Leonie" and x["user_id"] == str(second.id))
+    # altes Konto lange nicht aktiv
+    old = db.scalar(select(User).join(AuthSession).where(User.name == "Leonie", User.id != second.id))
+    for s in db.scalars(select(AuthSession).where(AuthSession.user_id == old.id)):
+        s.last_seen_at = now() - timedelta(days=30)
+    db.commit()
+
+    e1 = client.post(f"/api/groups/{g['id']}/entries", json={"title": "A", "amount": "30", "payers": [{"member_id": m["Leonie"]}], "split": [{"member_id": m["Philipp"]}, {"member_id": m["Leonie"]}, {"member_id": dup}]}).json()
+    client.post(f"/api/groups/{g['id']}/entries", json={"title": "B", "amount": "10", "payers": [{"member_id": dup}], "split": [{"member_id": m["Philipp"]}]})
+    before = {b["member_id"]: D(b["balance"]) for b in client.get(f"/api/groups/{g['id']}/balances").json()["balances"]}
+
+    r = client.post(f"/api/groups/{g['id']}/members/{dup}/merge", json={"into": m["Leonie"]})
+    assert r.status_code == 200, r.text
+    members = {x["id"]: x for x in r.json()["members"]}
+    assert dup not in members
+    # das zuletzt aktive (zweite) Konto bleibt verbunden
+    assert members[m["Leonie"]]["user_id"] == str(second.id)
+    after = {b["member_id"]: D(b["balance"]) for b in client.get(f"/api/groups/{g['id']}/balances").json()["balances"]}
+    assert after[m["Leonie"]] == before[m["Leonie"]] + before[dup]
+    assert after[m["Philipp"]] == before[m["Philipp"]]
+    e = client.get(f"/api/entries/{e1['id']}").json()
+    assert e["split_mode"] == "amounts" and len(e["parts"]) == 2
+    # altes Konto hat keinen Zugriff mehr
+    assert other_client.get(f"/api/groups/{g['id']}").status_code in (403, 404)
