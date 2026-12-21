@@ -1,10 +1,11 @@
 import { Camera, Check, Repeat } from "lucide-react";
 import { motion } from "motion/react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, num, parseAmount, symbol, toFixed2, today, uuid, type Entry, type EntryIn, type Group, type Kind, type SplitMode } from "../api";
 import { Avatar, Card, Pills, Section, Sheet, spring, toast } from "../components/ui";
 import { queryClient, useCategories, useCreateEntry, useUpdateEntry } from "../queries";
 import { compressImage } from "../image";
+import { handOffKeyboard } from "../keyboard";
 
 type Props = { g: Group; entry?: Entry; onClose: () => void; onSaved?: (id: string) => void };
 
@@ -55,6 +56,12 @@ export default function ExpenseSheet({ g, entry, onClose, onSaved }: Props) {
   const [repeat, setRepeat] = useState<"" | "weekly" | "monthly" | "yearly">("");
   const [photo, setPhoto] = useState<Blob | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  // Neue Ausgabe: Cursor gleich ins Betragsfeld, damit man sofort lostippen kann.
+  useEffect(() => {
+    if (!entry) handOffKeyboard(amountRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const value = parseAmount(amount);
   const isForeign = currency !== g.currency;
@@ -182,7 +189,7 @@ export default function ExpenseSheet({ g, entry, onClose, onSaved }: Props) {
             inputMode="decimal"
             placeholder="0,00"
             value={amount}
-            autoFocus={!entry}
+            ref={amountRef}
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9,.]/g, ""))}
             style={{ width: `${Math.max(amount.length, 4) + 0.5}ch` }}
             className="tabular bg-transparent text-center text-5xl font-bold outline-none placeholder:text-stone-300"

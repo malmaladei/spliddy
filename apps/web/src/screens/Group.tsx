@@ -17,6 +17,7 @@ import {
   type EntryFilters,
 } from "../queries";
 import ExpenseSheet from "./ExpenseSheet";
+import { primeKeyboard } from "../keyboard";
 
 const TABS = [
   { id: "ausgaben", label: "Ausgaben" },
@@ -61,7 +62,10 @@ export default function Group() {
         <motion.button
           whileTap={{ scale: 0.93 }}
           transition={spring.snappy}
-          onClick={() => navigate(`/g/${g.id}/neu`)}
+          onClick={() => {
+            primeKeyboard();
+            navigate(`/g/${g.id}/neu`);
+          }}
           className="glass-tint flex items-center gap-2 rounded-full px-7 py-3.5 font-semibold text-white"
         >
           <Plus size={20} strokeWidth={2.6} /> Ausgabe
