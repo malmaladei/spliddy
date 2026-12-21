@@ -86,7 +86,8 @@ export function JoinScreen() {
   const qc = useQueryClient();
   const auth = useAuth();
   const info = useQuery({ queryKey: ["invite", code], queryFn: () => api<InviteInfo>(`/api/invites/${code}`), retry: false });
-  const [pick, setPick] = useState<string | null>(null);
+  // undefined = noch nichts gewählt: dann die gleichnamige Person ohne Konto vorschlagen.
+  const [picked, setPick] = useState<string | null | undefined>(undefined);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const user = auth.data?.user;
@@ -96,6 +97,8 @@ export function JoinScreen() {
   const { group, members, joined } = info.data;
   if (joined) return <Navigate to={`/g/${group.id}`} replace />;
   const free = members.filter((m) => !m.taken);
+  const sameName = user ? free.find((m) => m.name.trim().toLowerCase() === user.name.trim().toLowerCase()) : undefined;
+  const pick = picked === undefined ? (sameName?.id ?? null) : picked;
   const chosen = members.find((m) => m.id === pick);
   const finalName = chosen?.name ?? name.trim();
 
