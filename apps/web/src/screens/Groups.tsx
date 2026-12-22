@@ -2,11 +2,12 @@ import { ChevronRight, CloudOff, Plus, Settings, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { api, money, num, signedMoney, type Group } from "../api";
+import { api, money, num, signedMoney, type Group, type KnownPerson } from "../api";
 import { SecureBanner } from "./Onboarding";
 import { InstallHint } from "../install";
-import { Card, CountUp, Empty, Field, GlassIcon, NavBar, Page, Section, Sheet, Spinner, Stagger, spring, toast } from "../components/ui";
-import { useAction, useAuth, useGroups, usePendingCount } from "../queries";
+import { PeopleSuggestions, sameName } from "../components/PeopleSuggestions";
+import { Avatar, Card, CountUp, Empty, Field, GlassIcon, NavBar, Page, Section, Sheet, Spinner, Stagger, spring, toast } from "../components/ui";
+import { useAction, useAuth, useGroups, usePendingCount, usePeople } from "../queries";
 
 const MotionLink = motion.create(Link);
 const GROUP_EMOJIS = ["🏡", "💑", "✈️", "⛵️", "🏔️", "🎉", "🍽️", "🏖️", "🚗", "🎓", "💍", "🧾"];
@@ -120,19 +121,30 @@ function GroupCard({ g, i }: { g: Group; i: number }) {
   );
 }
 
+type Draft = { name: string; known?: KnownPerson };
+
 function NewGroupSheet({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("🏡");
   const [currency, setCurrency] = useState("EUR");
-  const [members, setMembers] = useState<string[]>([""]);
+  const [members, setMembers] = useState<Draft[]>([{ name: "" }]);
+  const people = usePeople().data ?? [];
+  const suggestions = people.filter((p) => !members.some((m) => (p.user_id ? m.known?.user_id === p.user_id : sameName(m.name, p.name))));
+  const pick = (p: KnownPerson) => {
+    const draft = { name: p.name, known: p };
+    // Schon getippter gleicher Name wird übernommen statt verdoppelt.
+    const typed = members.findIndex((m) => !m.known && sameName(m.name, p.name));
+    if (typed >= 0) setMembers(members.map((m, i) => (i === typed ? draft : m)));
+    else setMembers([...members.filter((m) => m.name.trim()), draft, { name: "" }]);
+  };
   const create = useAction(
     () =>
       api<Group>("/api/groups", {
         method: "POST",
-        json: { name: name.trim(), emoji, currency, members: members.filter((m) => m.trim()).map((m) => ({ name: m.trim() })) },
+        json: { name: name.trim(), emoji, currency, members: members.filter((m) => m.name.trim()).map((m) => ({ name: m.name.trim(), user_id: m.known?.user_id })) },
       }),
-    [["groups"]],
+    [["groups"], ["people"]],
   );
   const save = () =>
     create.mutate(undefined, {
@@ -176,21 +188,24 @@ function NewGroupSheet({ onClose }: { onClose: () => void }) {
         </Section>
 
         <Section title="Weitere Personen">
+          <PeopleSuggestions people={suggestions} onPick={pick} className="mb-2" />
           <Card className="divide-y divide-stone-100 overflow-hidden">
             {members.map((m, i) => (
               <div key={i} className="flex items-center gap-2 pr-2">
+                {m.known && <span className="-mr-2 flex pl-4"><Avatar p={m.known} size={28} /></span>}
                 <input
-                  value={m}
+                  value={m.name}
                   placeholder={i === 0 ? "Name, z. B. Leonie" : "Name"}
                   onChange={(e) => {
                     const next = [...members];
-                    next[i] = e.target.value;
-                    if (i === members.length - 1 && e.target.value) next.push("");
+                    next[i] = { name: e.target.value }; // von Hand geändert: keine bekannte Person mehr
+                    if (i === members.length - 1 && e.target.value) next.push({ name: "" });
                     setMembers(next);
                   }}
-                  className="flex-1 bg-transparent px-4 py-3 outline-none"
+                  className="min-w-0 flex-1 bg-transparent px-4 py-3 outline-none"
                 />
-                {m && (
+                {m.known?.user_id && <span className="shrink-0 text-[13px] text-stone-400">mit Konto</span>}
+                {m.name && (
                   <button onClick={() => setMembers(members.filter((_, j) => j !== i))} className="p-1 text-stone-400" aria-label="Entfernen">
                     <X size={16} />
                   </button>
@@ -198,7 +213,7 @@ function NewGroupSheet({ onClose }: { onClose: () => void }) {
               </div>
             ))}
           </Card>
-          <p className="mt-2 px-2 text-[13px] text-stone-500">Du bist automatisch dabei. Personen brauchen kein Konto; per Einladungslink können sie sich später selbst verbinden.</p>
+          <p className="mt-2 px-2 text-[13px] text-stone-500">Du bist automatisch dabei. Personen „mit Konto“ sehen die Gruppe sofort. Alle anderen brauchen kein Konto und können sich später per Einladungslink verbinden.</p>
         </Section>
       </div>
     </Sheet>

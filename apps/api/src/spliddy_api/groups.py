@@ -109,12 +109,64 @@ def grant_access_by_invite(db: Session, user: User, invite: str, member_id: uuid
     return g
 
 
+# --- Bekannte Personen ----------------------------------------------------------
+
+
+def known_people(db: Session, user: User) -> list[dict]:
+    """Personen aus den eigenen Gruppen, als Vorschläge beim Hinzufügen.
+
+    Personen mit Konto kommen zuerst, danach nach Anzahl gemeinsamer Gruppen. `user_id` ist nur
+    gesetzt, wenn das Konto mindestens eine Gruppe noch mit mir teilt (also nicht ausgetreten ist).
+    """
+    from spliddy_api.auth import avatar_url
+
+    groups = user_groups(db, user)
+    access = {
+        (a.group_id, a.user_id)
+        for a in db.scalars(select(GroupAccess).where(GroupAccess.group_id.in_([g.id for g in groups])))
+    }
+    people: dict[uuid.UUID | str, dict] = {}
+    for g in reversed(groups):  # Name und Farbe aus der neuesten gemeinsamen Gruppe
+        for m in g.members:
+            if m.archived or m.user_id == user.id:
+                continue
+            linked = m.user_id is not None and (g.id, m.user_id) in access
+            p = people.setdefault(
+                m.user_id if linked else m.name.strip().lower(),
+                {
+                    "name": m.name,
+                    "color": m.color,
+                    "user_id": str(m.user_id) if linked else None,
+                    "avatar": avatar_url(m.user) if linked else None,
+                    "groups": 0,
+                },
+            )
+            p["groups"] += 1
+    # Dieselbe Person steht oft in einer Gruppe mit und in einer anderen ohne Konto: nur einmal vorschlagen.
+    taken = {p["name"].strip().lower() for p in people.values() if p["user_id"]} | {user.name.strip().lower()}
+    out = [p for p in people.values() if p["user_id"] or p["name"].strip().lower() not in taken]
+    return sorted(out, key=lambda p: (p["user_id"] is None, -p["groups"], p["name"].lower()))
+
+
+def check_known(db: Session, user: User, user_ids: set[uuid.UUID]) -> None:
+    """Fremde Konten darf man nur hinzufügen, wenn man schon eine Gruppe mit ihnen teilt."""
+    if user_ids and not user_ids <= {uuid.UUID(p["user_id"]) for p in known_people(db, user) if p["user_id"]}:
+        raise HTTPException(403, "Mit dieser Person teilst du noch keine Gruppe")
+
+
+@router.get("/people")
+def list_people(user: CurrentUser, db: DB) -> list[dict]:
+    return known_people(db, user)
+
+
 # --- Gruppen ------------------------------------------------------------------
 
 
 class MemberIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     color: str | None = Field(default=None, max_length=16)
+    # Konto einer bekannten Person (siehe /people): sie sieht die Gruppe dann sofort, ohne Einladungslink.
+    user_id: uuid.UUID | None = None
 
 
 class GroupIn(BaseModel):
@@ -133,6 +185,8 @@ class GroupPatch(BaseModel):
 
 
 def create_group(db: Session, user: User, body: GroupIn) -> Group:
+    linked = {m.user_id for m in body.members if m.user_id and m.user_id != user.id}
+    check_known(db, user, linked)
     n = len(user_groups(db, user))
     g = Group(
         name=body.name.strip(),
@@ -146,9 +200,14 @@ def create_group(db: Session, user: User, body: GroupIn) -> Group:
     db.add(GroupAccess(group_id=g.id, user_id=user.id))
     db.add(Member(group=g, name=user.name, color=COLORS[0], user_id=user.id))
     for i, m in enumerate(body.members, start=1):
-        if m.name.strip().lower() == user.name.lower():
+        if m.user_id is None and m.name.strip().lower() == user.name.lower():
             continue
-        db.add(Member(group=g, name=m.name.strip(), color=m.color or COLORS[i % len(COLORS)]))
+        if m.user_id is not None:
+            if m.user_id not in linked:  # ich selbst oder doppelt angegeben
+                continue
+            linked.remove(m.user_id)
+            db.add(GroupAccess(group_id=g.id, user_id=m.user_id))
+        db.add(Member(group=g, name=m.name.strip(), color=m.color or COLORS[i % len(COLORS)], user_id=m.user_id))
     db.commit()
     db.refresh(g)
     return g
@@ -246,9 +305,24 @@ class MemberPatch(BaseModel):
 @router.post("/groups/{group_id}/members")
 def add_member(group_id: uuid.UUID, body: MemberIn, user: CurrentUser, db: DB) -> dict:
     g = get_group_for(db, user, group_id)
-    m = Member(group=g, name=body.name.strip(), color=body.color or COLORS[len(g.members) % len(COLORS)])
-    db.add(m)
+    name = body.name.strip()
+    m = None
+    if body.user_id is not None:
+        if any(x.user_id == body.user_id for x in g.members):
+            raise HTTPException(400, "Diese Person ist schon in der Gruppe")
+        check_known(db, user, {body.user_id})
+        # Gleichnamige Person ohne Konto (etwa aus einem Import) verbinden statt sie zu verdoppeln.
+        m = next((x for x in g.members if x.user_id is None and x.name.strip().lower() == name.lower()), None)
+        if not db.get(GroupAccess, (g.id, body.user_id)):
+            db.add(GroupAccess(group_id=g.id, user_id=body.user_id))
+    if m is None:
+        m = Member(group=g, name=name, color=body.color or COLORS[len(g.members) % len(COLORS)])
+        db.add(m)
+    if body.user_id is not None:
+        m.user_id = body.user_id
+        m.archived = False
     db.commit()
+    db.refresh(m)
     return member_json(m)
 
 

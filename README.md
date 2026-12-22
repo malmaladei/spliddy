@@ -55,7 +55,7 @@ Alle Routen liegen unter `/api/` (OpenAPI-Doku unter `/docs`). Die wichtigsten B
 | Modul | Inhalt |
 |---|---|
 | `auth.py` | Anmeldung per Passkey (WebAuthn), Sitzungs-Cookie, Login-Links für neue Geräte, persönliche API-Tokens |
-| `groups.py` | Gruppen, Mitglieder (auch ohne Konto), Einladungslinks, Fremdwährungen mit Kurs |
+| `groups.py` | Gruppen, Mitglieder (auch ohne Konto), Vorschläge aus gemeinsamen Gruppen, Einladungslinks, Fremdwährungen mit Kurs |
 | `entries.py` | Ausgaben, Einnahmen, Überweisungen; Aufteilung gleich/Anteile/Prozent/Beträge, mehrere Zahlende; Salden, Ausgleich, Suche, Statistik, Verlauf, Papierkorb |
 | `money.py` | Cent-genaues Aufteilen und Ausgleich mit wenigen Überweisungen |
 | `extras.py` | Belegfotos, Wechselkurse (EZB via frankfurter.app), Export als CSV und PDF |

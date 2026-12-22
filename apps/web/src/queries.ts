@@ -22,6 +22,7 @@ import {
   type Entry,
   type EntryIn,
   type Group,
+  type KnownPerson,
   type Recurring,
   type Stats,
   type User,
@@ -146,6 +147,9 @@ export const useAuth = () =>
   });
 
 export const useGroups = () => useQuery({ queryKey: ["groups"], queryFn: () => api<Group[]>("/api/groups") });
+
+/** Personen aus gemeinsamen Gruppen, als Vorschläge beim Hinzufügen. */
+export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: () => api<KnownPerson[]>("/api/people") });
 
 export const useGroup = (id?: string) =>
   useQuery({
