@@ -471,3 +471,42 @@ def test_merge_member(client, other_client, db) -> None:
     assert e["split_mode"] == "amounts" and len(e["parts"]) == 2
     # altes Konto hat keinen Zugriff mehr
     assert other_client.get(f"/api/groups/{g['id']}").status_code in (403, 404)
+
+
+def test_known_people(client, other_client, app, db) -> None:
+    assert client.get("/api/people").json() == []
+    a = make_group(client, members=("Leonie", "Kim"))
+    other_client.post(f"/api/invites/{a['invite_code']}/join", json={"member_id": ids(a)["Leonie"]})
+    old = make_group(client, members=("Leonie",))  # etwa importiert, noch ohne Konto
+
+    # Leonie nur einmal, mit Konto und zuerst; ich selbst nicht.
+    people = client.get("/api/people").json()
+    assert [(p["name"], p["user_id"] is not None) for p in people] == [("Leonie", True), ("Kim", False)]
+    leonie = {"name": "Leonie", "user_id": people[0]["user_id"]}
+
+    # Neue Gruppe: Leonie ist verbunden und sieht sie ohne Einladungslink.
+    r = client.post("/api/groups", json={"name": "Friendsmas", "members": [leonie, leonie, {"name": "Kim"}]})
+    assert r.status_code == 200, r.text
+    assert [(m["name"], m["user_id"] is not None) for m in r.json()["members"]] == [("Philipp", True), ("Leonie", True), ("Kim", False)]
+    assert other_client.get(f"/api/groups/{r.json()['id']}").json()["me"] == ids(r.json())["Leonie"]
+
+    # Bestehende Gruppe: gleichnamige Person ohne Konto wird verbunden, nicht verdoppelt.
+    r = client.post(f"/api/groups/{old['id']}/members", json=leonie)
+    assert r.json()["id"] == ids(old)["Leonie"] and r.json()["user_id"] == leonie["user_id"]
+    assert len(other_client.get(f"/api/groups/{old['id']}").json()["members"]) == 2
+    assert client.post(f"/api/groups/{old['id']}/members", json=leonie).status_code == 400
+
+    # Fremde Konten lassen sich nicht hinzufügen.
+    stranger, token = make_user(db, "Fremd")
+    bad = {"name": "Fremd", "user_id": str(stranger.id)}
+    assert client.post("/api/groups", json={"name": "X", "members": [bad]}).status_code == 403
+    assert client.post(f"/api/groups/{old['id']}/members", json=bad).status_code == 403
+    with TestClient(app) as c:
+        c.cookies.set("spliddy_session", token)
+        assert c.get("/api/people").json() == []
+
+    # Wer alle gemeinsamen Gruppen verlassen hat, kann nicht wieder verbunden werden.
+    for g in other_client.get("/api/groups").json():
+        other_client.post(f"/api/groups/{g['id']}/leave")
+    assert all(p["user_id"] is None for p in client.get("/api/people").json())
+    assert client.post("/api/groups", json={"name": "Y", "members": [leonie]}).status_code == 403

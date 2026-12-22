@@ -2,9 +2,10 @@ import { Archive, ArchiveRestore, Coins, Copy, FileDown, KeyRound, Merge, FileSp
 import { AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { api, memberMap, money, type Group, type Member } from "../api";
+import { api, memberMap, money, type Group, type KnownPerson, type Member } from "../api";
+import { PeopleSuggestions, sameName } from "../components/PeopleSuggestions";
 import { Avatar, Button, Card, Empty, Field, NavBar, Page, Pills, Row, Section, Sheet, Spinner, Toggle, toast } from "../components/ui";
-import { queryClient, useAction, useAuth, useActivity, useEntries, useGroup, useRecurring } from "../queries";
+import { queryClient, useAction, useAuth, useActivity, useEntries, useGroup, usePeople, useRecurring } from "../queries";
 import { fmtDateTime } from "./EntryDetail";
 import { shareInvite } from "./Group";
 
@@ -20,6 +21,7 @@ function useGroupPage() {
 
 const refresh = (id: string) => {
   queryClient.invalidateQueries({ queryKey: ["group", id] });
+  queryClient.invalidateQueries({ queryKey: ["people"] });
   queryClient.invalidateQueries({ queryKey: ["groups"] });
 };
 
@@ -229,6 +231,13 @@ function LoginLinkButton({ g, member }: { g: Group; member: Member }) {
 
 function MemberSheet({ g, member, onClose }: { g: Group; member: Member | null; onClose: () => void }) {
   const myId = useAuth().data?.user?.id;
+  const [known, setKnown] = useState<KnownPerson | null>(null);
+  const people = usePeople().data ?? [];
+  // Mit Konto: noch nicht verbunden. Ohne Konto: Name kommt in der Gruppe noch nicht vor.
+  const suggestions = member
+    ? []
+    : people.filter((p) => p !== known && !g.members.some((m) => (p.user_id ? m.user_id === p.user_id : sameName(m.name, p.name))));
+  const existing = known?.user_id ? g.members.find((m) => !m.user_id && sameName(m.name, known.name)) : undefined;
   const [merging, setMerging] = useState(false);
   const [name, setName] = useState(member?.name ?? "");
   const [color, setColor] = useState(member?.color ?? COLORS[g.members.length % COLORS.length]);
@@ -249,15 +258,23 @@ function MemberSheet({ g, member, onClose }: { g: Group; member: Member | null; 
     run(() =>
       member
         ? api(`/api/groups/${g.id}/members/${member.id}`, { method: "PATCH", json: { name: name.trim(), color } })
-        : api(`/api/groups/${g.id}/members`, { method: "POST", json: { name: name.trim(), color } }),
+        : api(`/api/groups/${g.id}/members`, { method: "POST", json: { name: name.trim(), color, user_id: known?.user_id } }),
     );
   return (
     <Sheet title={member ? "Person bearbeiten" : "Person hinzufügen"} onClose={onClose} onSave={save} saving={busy} saveDisabled={!name.trim()}>
       <div className="px-5 pt-3">
         <div className="flex justify-center">
-          <Avatar p={{ name: name || "?", color }} size={72} />
+          <Avatar p={{ name: name || "?", color, avatar: known?.avatar }} size={72} />
         </div>
-        <Field className="mt-4" value={name} onChange={setName} placeholder="Name" autoFocus={!member} />
+        <PeopleSuggestions people={suggestions} onPick={(p) => { setKnown(p); setName(p.name); }} className="mt-4" />
+        <Field className="mt-4" value={name} onChange={(v) => { setName(v); setKnown(null); }} placeholder="Name" autoFocus={!member} />
+        {known?.user_id && (
+          <p className="mt-2 px-2 text-[13px] text-stone-500">
+            {existing
+              ? `„${existing.name}“ ist schon ohne Konto in der Gruppe und wird jetzt mit dem Konto verbunden. Alle Einträge bleiben erhalten.`
+              : `${known.name} hat ein Konto und sieht die Gruppe sofort, ohne Einladungslink.`}
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           {COLORS.map((c) => (
             <button key={c} aria-label={`Farbe ${c}`} onClick={() => setColor(c)} className={`size-8 rounded-full ${color === c ? "ring-2 ring-ink ring-offset-2" : ""}`} style={{ background: c }} />
