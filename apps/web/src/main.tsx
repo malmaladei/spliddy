@@ -7,9 +7,11 @@ import { registerSW } from "virtual:pwa-register";
 import App from "./App";
 import "./index.css";
 import "./install";
+import { openLastGroup } from "./lastGroup";
 import { persister, queryClient } from "./queries";
 
 registerSW({ immediate: true });
+openLastGroup();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

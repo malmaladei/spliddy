@@ -18,6 +18,7 @@ import {
 } from "../queries";
 import ExpenseSheet from "./ExpenseSheet";
 import { primeKeyboard } from "../keyboard";
+import { forgetGroup, lastGroup, rememberGroup } from "../lastGroup";
 
 const TABS = [
   { id: "ausgaben", label: "Ausgaben" },
@@ -44,6 +45,16 @@ export default function Group() {
   const group = useGroup(id);
   const navigate = useNavigate();
   const g = group.data;
+
+  // Gemerkte Gruppe gibt es nicht mehr (woanders gelöscht oder verlassen): zurück zur Übersicht.
+  const status = (group.error as { status?: number } | null)?.status;
+  const gone = status === 403 || status === 404;
+  useEffect(() => {
+    if (!gone || lastGroup() !== id) return;
+    forgetGroup();
+    toast("Diese Gruppe gibt es nicht mehr");
+    navigate("/", { replace: true });
+  }, [gone, id, navigate]);
 
   if (!g) {
     return (
@@ -92,6 +103,7 @@ function GroupBody({ g }: { g: G }) {
   const members = g.members.filter((m) => !m.archived);
 
   useEffect(() => sessionStorage.setItem(`tab-${g.id}`, tab), [g.id, tab]);
+  useEffect(() => rememberGroup(g.id), [g.id]);
 
   return (
     <>

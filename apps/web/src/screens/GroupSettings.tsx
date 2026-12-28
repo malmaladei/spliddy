@@ -5,6 +5,7 @@ import { useNavigate, useParams } from "react-router";
 import { api, memberMap, money, type Group, type KnownPerson, type Member } from "../api";
 import { PeopleSuggestions, sameName } from "../components/PeopleSuggestions";
 import { Avatar, Button, Card, Empty, Field, NavBar, Page, Pills, Row, Section, Sheet, Spinner, Toggle, toast } from "../components/ui";
+import { forgetGroup } from "../lastGroup";
 import { queryClient, useAction, useAuth, useActivity, useEntries, useGroup, usePeople, useRecurring } from "../queries";
 import { fmtDateTime } from "./EntryDetail";
 import { shareInvite } from "./Group";
@@ -146,6 +147,7 @@ export default function GroupSettings() {
                 if (!confirm("Gruppe verlassen? Du siehst sie dann nicht mehr, bis dich jemand neu einlädt.")) return;
                 await api(`/api/groups/${id}/leave`, { method: "POST" });
                 queryClient.invalidateQueries({ queryKey: ["groups"] });
+                forgetGroup();
                 navigate("/");
               }}
             />
@@ -158,6 +160,7 @@ export default function GroupSettings() {
                 if (prompt(`Zum Löschen den Gruppennamen „${g.name}“ eingeben:`) !== g.name) return;
                 await api(`/api/groups/${id}`, { method: "DELETE" });
                 queryClient.invalidateQueries({ queryKey: ["groups"] });
+                forgetGroup();
                 navigate("/");
               }}
             />

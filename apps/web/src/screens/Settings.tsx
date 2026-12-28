@@ -7,6 +7,7 @@ import { useNavigate } from "react-router";
 import { api, money, type Group } from "../api";
 import { Avatar, Button, Card, Field, NavBar, Page, Row, Section, Sheet, Spinner, Stagger, Toggle, toast } from "../components/ui";
 import { squareImage } from "../image";
+import { forgetGroup } from "../lastGroup";
 import { registerPasskey } from "../passkey";
 import { currentSubscription, disablePush, enablePush, pushSupported } from "../push";
 import { queryClient, useAuth } from "../queries";
@@ -68,6 +69,7 @@ export default function Settings() {
               label="Abmelden"
               onClick={async () => {
                 await api("/api/auth/logout", { method: "POST" });
+                forgetGroup();
                 await queryClient.resetQueries();
                 navigate("/");
               }}
