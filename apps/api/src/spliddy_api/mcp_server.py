@@ -12,7 +12,9 @@ from typing import Literal
 
 from fastapi import HTTPException
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from spliddy_api.auth import user_from_bearer
@@ -22,6 +24,7 @@ from spliddy_api.entries import (
     EntryIn,
     PayerIn,
     SplitIn,
+    apply_entry,
     balances_json,
     create_entry,
     entry_json,
@@ -43,14 +46,11 @@ mcp = MCPServer(
         "Beträge sind Dezimalzahlen in der Gruppenwährung, sofern nicht anders angegeben. "
         "Personen werden über ihren Namen angesprochen. Ohne Angabe zahlt die angemeldete Person "
         "und die Ausgabe wird gleichmäßig auf alle aktiven Mitglieder verteilt. "
+        "Bestehende Einträge mit `edit_entry` ändern (auch umbenennen), nicht löschen und neu anlegen. "
         "Positive Salden heißen: die Person bekommt Geld zurück. "
         f"Kategorien: {', '.join(f'{k} ({v['name']})' for k, v in CATEGORIES.items())}."
     ),
 )
-
-
-class ToolError(Exception):
-    pass
 
 
 def _user(db: Session, ctx: Context) -> User:
@@ -88,6 +88,14 @@ def _member(g: Group, name: str):
     raise ToolError(f"Person „{name}“ nicht in {g.name}. Mitglieder: " + ", ".join(m.name for m in g.members))
 
 
+def _entry(db: Session, user: User, entry_id: str) -> tuple[Group, Entry]:
+    try:
+        eid = uuid.UUID(entry_id)
+    except ValueError as err:
+        raise ToolError("Ungültige ID") from err
+    return get_entry_for(db, user, eid)
+
+
 def _me(g: Group, user: User):
     return next((m for m in g.members if m.user_id == user.id), None)
 
@@ -123,6 +131,8 @@ def _run(ctx: Context, fn):
             return fn(db, user)
         except HTTPException as e:
             raise ToolError(str(e.detail)) from e
+        except ValidationError as e:
+            raise ToolError("; ".join(x["msg"] for x in e.errors())) from e
 
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -307,6 +317,95 @@ def add_transfer(
     return _run(ctx, run)
 
 
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))
+def edit_entry(
+    ctx: Context,
+    entry_id: str,
+    title: str | None = None,
+    amount: Decimal | None = None,
+    date: Date | None = None,
+    category: str | None = None,
+    notes: str | None = None,
+    paid_by: str | None = None,
+    split_between: list[str] | None = None,
+    split_mode: Literal["equal", "shares", "percent", "amounts"] | None = None,
+    split_weights: dict[str, Decimal] | None = None,
+    currency: str | None = None,
+    kind: Literal["expense", "income"] | None = None,
+) -> dict:
+    """Bestehenden Eintrag umbenennen oder ändern. Nur angegebene Felder ändern sich, alles andere bleibt.
+
+    - `entry_id`: aus `list_entries`.
+    - `category` bleibt beim Umbenennen gleich, bei Bedarf mit angeben.
+    - `notes`: ersetzt die Notiz, "" löscht sie.
+    - `paid_by`: diese Person hat den ganzen Betrag bezahlt.
+    - `split_between`: Namen, gleichmäßig aufgeteilt.
+    - `split_mode` mit `split_weights` ({Name: Wert}) für Anteile, Prozent oder feste Beträge.
+    - Bei Überweisungen ist `paid_by` der Absender und `split_between` der eine Empfänger.
+    """
+
+    def run(db: Session, user: User):
+        g, e = _entry(db, user, entry_id)
+        if e.deleted_at is not None:
+            raise ToolError("Der Eintrag liegt im Papierkorb, bitte erst in der App wiederherstellen")
+        if e.kind == "transfer" and (kind or split_mode or split_weights):
+            raise ToolError("Bei einer Überweisung lassen sich Art und Aufteilung nicht ändern")
+
+        new_amount = e.amount if amount is None else amount
+        payers_before = [p for p in e.parts if p.paid]
+        if paid_by:
+            payers = [PayerIn(member_id=_member(g, paid_by).id)]
+        elif len(payers_before) == 1:
+            payers = [PayerIn(member_id=payers_before[0].member_id)]
+        elif new_amount != e.amount:
+            raise ToolError("Mehrere Personen haben bezahlt, zum Ändern des Betrags bitte `paid_by` angeben")
+        else:
+            payers = [PayerIn(member_id=p.member_id, amount=p.paid) for p in payers_before]
+
+        mode = split_mode or ("equal" if split_between and not split_weights else e.split_mode)
+        if split_weights:
+            if mode == "equal":
+                raise ToolError("Zu `split_weights` bitte `split_mode` shares, percent oder amounts angeben")
+            split = [SplitIn(member_id=_member(g, n).id, weight=w) for n, w in split_weights.items()]
+        elif mode != "equal" and (split_mode or split_between):
+            raise ToolError(f"Für `split_mode` {mode} bitte `split_weights` angeben")
+        elif split_between:
+            split = [SplitIn(member_id=_member(g, n).id) for n in split_between]
+        elif split_mode:
+            split = [SplitIn(member_id=p.member_id) for p in e.parts if p.owed]
+        else:
+            split = [SplitIn(member_id=p.member_id, weight=p.weight) for p in e.parts if p.weight is not None]
+
+        same_split = new_amount == e.amount and not (split_between or split_mode or split_weights)
+        owed_before = {p.member_id: p.owed for p in e.parts}
+        new_currency = (currency or e.currency).upper()
+        body = EntryIn(
+            kind=kind or e.kind,
+            title=e.title if title is None else title,
+            emoji=e.emoji,
+            category=category or e.category,
+            amount=new_amount,
+            currency=new_currency,
+            rate=e.rate if new_currency == e.currency else None,
+            date=date or e.date,
+            split_mode=mode,
+            payers=payers,
+            split=split,
+            notes=e.notes if notes is None else notes,
+        )
+        apply_entry(db, g, e, body)
+        if same_split:
+            # Rest-Cents (z. B. aus dem Splid-Import) nicht neu verteilen, sonst ändern sich Salden.
+            for p in e.parts:
+                p.owed = owed_before.get(p.member_id, Decimal(0))
+        log_event(db, e, user, "updated")
+        db.commit()
+        db.refresh(e)
+        return {"updated": _describe(e, g)}
+
+    return _run(ctx, run)
+
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False))
 def delete_entry(ctx: Context, entry_id: str) -> dict:
     """Eintrag in den Papierkorb legen (lässt sich in der App wiederherstellen)."""
@@ -314,11 +413,7 @@ def delete_entry(ctx: Context, entry_id: str) -> dict:
     def run(db: Session, user: User):
         from spliddy_api.auth import now
 
-        try:
-            eid = uuid.UUID(entry_id)
-        except ValueError as err:
-            raise ToolError("Ungültige ID") from err
-        g, e = get_entry_for(db, user, eid)
+        g, e = _entry(db, user, entry_id)
         if e.deleted_at is None:
             e.deleted_at = now()
             log_event(db, e, user, "deleted")

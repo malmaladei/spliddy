@@ -104,7 +104,7 @@ def _user_names(db: Session, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, str]
 # --- Anlegen / Ändern -------------------------------------------------------------
 
 
-def _apply(db: Session, g: Group, e: Entry, body: EntryIn) -> None:
+def apply_entry(db: Session, g: Group, e: Entry, body: EntryIn) -> None:
     members = {m.id: m for m in g.members}
     for ref in [*(p.member_id for p in body.payers), *(s.member_id for s in body.split)]:
         if ref not in members:
@@ -183,7 +183,7 @@ def create_entry(db: Session, g: Group, user: User | None, body: EntryIn, *, rec
                 raise HTTPException(409, "ID schon vergeben")
             return existing, False
     e = Entry(id=body.id or uuid.uuid4(), group_id=g.id, created_by=user.id if user else None, recurring_id=recurring_id)
-    _apply(db, g, e, body)
+    apply_entry(db, g, e, body)
     db.add(e)
     log_event(db, e, user, "created")
     db.commit()
@@ -357,7 +357,7 @@ def get_entry(entry_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
 @router.put("/entries/{entry_id}")
 def put_entry(entry_id: uuid.UUID, body: EntryIn, user: CurrentUser, db: DB) -> dict:
     g, e = get_entry_for(db, user, entry_id)
-    _apply(db, g, e, body)
+    apply_entry(db, g, e, body)
     log_event(db, e, user, "updated")
     db.commit()
     db.refresh(e)
