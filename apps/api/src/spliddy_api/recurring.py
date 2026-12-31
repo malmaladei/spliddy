@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from spliddy_api.auth import CurrentUser
 from spliddy_api.db import get_session, session_factory
-from spliddy_api.entries import EntryIn, _apply, create_entry
+from spliddy_api.entries import EntryIn, apply_entry, create_entry
 from spliddy_api.groups import get_group_for
 from spliddy_api.models import Entry, Group, Recurring, User
 
@@ -61,7 +61,7 @@ def recurring_json(r: Recurring) -> dict:
 
 def _validate_template(db: Session, g: Group, body: RecurringIn) -> dict:
     # Probelauf, damit Fehler sofort auffallen und nicht erst beim Anlegen.
-    _apply(db, g, Entry(group_id=g.id), body.template)
+    apply_entry(db, g, Entry(group_id=g.id), body.template)
     return body.template.model_dump(mode="json", exclude={"id", "date"})
 
 

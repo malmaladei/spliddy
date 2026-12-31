@@ -262,7 +262,7 @@ export function McpScreen() {
       <div className="relative px-5 pb-20">
         <h1 className="text-[34px] leading-tight font-bold tracking-tight">MCP für KI-Agents</h1>
         <p className="mt-2 text-[15px] text-stone-600">
-          Über MCP (Model Context Protocol) können KI-Agents wie Claude, ChatGPT, Cursor oder eigene Agents Ausgaben eintragen und Fragen beantworten wie „Was haben wir im Dezember für Essen ausgegeben?“ oder „Wer schuldet wem wie viel?“. Am besten ein Token pro Agent anlegen, dann lässt es sich einzeln widerrufen.
+          Über MCP (Model Context Protocol) können KI-Agents wie Claude, ChatGPT, Cursor oder eigene Agents Ausgaben eintragen, ändern und Fragen beantworten wie „Was haben wir im Dezember für Essen ausgegeben?“ oder „Wer schuldet wem wie viel?“. Am besten ein Token pro Agent anlegen, dann lässt es sich einzeln widerrufen.
         </p>
         <Section title="Neues Token">
           <div className="flex gap-2">

@@ -56,6 +56,57 @@ def test_mcp(client, app) -> None:
     assert g
 
 
+def test_mcp_edit_entry(client, app, db) -> None:
+    from fastapi.testclient import TestClient
+
+    from spliddy_api.models import EntryPart
+
+    make_group(client)
+    token = client.post("/api/auth/tokens", json={"name": "Claude"}).json()["token"]
+    with TestClient(app) as c:
+
+        def error(**args) -> str:
+            res = rpc(c, "tools/call", {"name": "edit_entry", "arguments": args}, token).json()["result"]
+            assert res["isError"], res
+            return res["content"][0]["text"]
+
+        old = call(c, token, "add_expense", title="Aktomat", amount="50.17", date="2026-12-05", notes="Wein")["created"]
+        eid = old["id"]
+        # Rest-Cent andersherum, wie es der Splid-Import machen kann: Umbenennen darf ihn nicht verschieben
+        parts = sorted(db.query(EntryPart).filter_by(entry_id=eid), key=lambda p: p.owed)
+        parts[0].owed, parts[1].owed = parts[1].owed, parts[0].owed
+        db.commit()
+        swapped = call(c, token, "list_entries")["entries"][0]
+        assert swapped["split"] != old["split"]
+
+        new = call(c, token, "edit_entry", entry_id=eid, title="Agromart (Lebensmittel, Wein)")["updated"]
+        assert new == {**swapped, "title": "Agromart (Lebensmittel, Wein)"}
+        assert [h["action"] for h in client.get(f"/api/entries/{eid}/history").json()] == ["created", "updated"]
+
+        new = call(c, token, "edit_entry", entry_id=eid, amount="60", paid_by="Leonie", category="groceries", notes="")["updated"]
+        assert new["paid_by"] == {"Leonie": "60.00"} and new["split"] == {"Philipp": "30.00", "Leonie": "30.00"}
+        assert new["category"] == "groceries" and "notes" not in new and new["date"] == "2026-12-05"
+
+        new = call(c, token, "edit_entry", entry_id=eid, split_mode="percent", split_weights={"Philipp": "25", "Leonie": "75"})["updated"]
+        assert new["split"] == {"Philipp": "15.00", "Leonie": "45.00"}
+        new = call(c, token, "edit_entry", entry_id=eid, amount="100")["updated"]
+        assert new["split"] == {"Philipp": "25.00", "Leonie": "75.00"}
+        new = call(c, token, "edit_entry", entry_id=eid, split_between=["Philipp"])["updated"]
+        assert new["split"] == {"Philipp": "100.00"}
+        assert call(c, token, "get_balances")["balances"] == {"Philipp": "-100.00", "Leonie": "100.00"}
+
+        assert "split_weights" in error(entry_id=eid, split_mode="shares")
+        assert "Unbekannte Kategorie" in error(entry_id=eid, category="quatsch")
+        assert "Ungültige ID" in error(entry_id="quatsch", title="x")
+
+        t = call(c, token, "add_transfer", from_person="Philipp", to_person="Leonie", amount="5")["created"]
+        t = call(c, token, "edit_entry", entry_id=t["id"], amount="7", title="Bar")["updated"]
+        assert (t["kind"], t["title"], t["paid_by"], t["split"]) == ("transfer", "Bar", {"Philipp": "7.00"}, {"Leonie": "7.00"})
+
+        call(c, token, "delete_entry", entry_id=eid)
+        assert "Papierkorb" in error(entry_id=eid, title="x")
+
+
 def test_build_entries_synthetic(client, db) -> None:
     from spliddy_api.models import Group, Member
     from spliddy_api.splid_import import Parsed, Row, build_entries

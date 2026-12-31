@@ -71,7 +71,7 @@ Alle Routen liegen unter `/api/` (OpenAPI-Doku unter `/docs`). Die wichtigsten B
 
 **Push:** VAPID-Schlüssel werden beim ersten Bedarf erzeugt und in der Datenbank gespeichert. Optional fest vorgeben per `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` (nur in Coolify, nie ins Repo).
 
-**MCP:** In den Einstellungen ein Token anlegen, dann `https://<host>/mcp` mit `Authorization: Bearer <token>` verbinden, oder ohne Header die URL `https://<host>/mcp/<token>`. Tools: `list_groups`, `get_balances`, `list_entries`, `spending_summary`, `add_expense`, `add_transfer`, `delete_entry`, `list_categories`.
+**MCP:** In den Einstellungen ein Token anlegen, dann `https://<host>/mcp` mit `Authorization: Bearer <token>` verbinden, oder ohne Header die URL `https://<host>/mcp/<token>`. Tools: `list_groups`, `get_balances`, `list_entries`, `spending_summary`, `add_expense`, `add_transfer`, `edit_entry` (umbenennen/ändern), `delete_entry`, `list_categories`.
 
 ### Tests
 
